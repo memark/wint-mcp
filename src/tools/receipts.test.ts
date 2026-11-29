@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { receiptTools } from "./receipts.js";
@@ -152,13 +152,172 @@ describe("wint_receipt", () => {
 
   describe("mode=file_upload (filePath path)", () => {
     let tmpDir: string;
+    const origDirs = process.env.WINT_ALLOWED_UPLOAD_DIRS;
+    const origMax = process.env.WINT_MAX_UPLOAD_BYTES;
 
     beforeEach(() => {
       tmpDir = mkdtempSync(join(tmpdir(), "wint-mcp-test-"));
+      process.env.WINT_ALLOWED_UPLOAD_DIRS = tmpDir;
+      delete process.env.WINT_MAX_UPLOAD_BYTES;
     });
 
     afterEach(() => {
       rmSync(tmpDir, { recursive: true, force: true });
+      if (origDirs === undefined) delete process.env.WINT_ALLOWED_UPLOAD_DIRS;
+      else process.env.WINT_ALLOWED_UPLOAD_DIRS = origDirs;
+      if (origMax === undefined) delete process.env.WINT_MAX_UPLOAD_BYTES;
+      else process.env.WINT_MAX_UPLOAD_BYTES = origMax;
+    });
+
+    describe("sandbox", () => {
+      it("is disabled when WINT_ALLOWED_UPLOAD_DIRS is unset", async () => {
+        delete process.env.WINT_ALLOWED_UPLOAD_DIRS;
+        const filePath = join(tmpDir, "receipt.png");
+        writeFileSync(filePath, "hello");
+        const result = await getTool().handler({ mode: "file_upload", filePath });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("filePath uploads are disabled");
+        expect(mockPost).not.toHaveBeenCalled();
+      });
+
+      it("rejects a file outside the allowed dirs", async () => {
+        const other = mkdtempSync(join(tmpdir(), "wint-mcp-other-"));
+        try {
+          const filePath = join(other, "secret.png");
+          writeFileSync(filePath, "x");
+          const result = await getTool().handler({ mode: "file_upload", filePath });
+          expect(result.isError).toBe(true);
+          expect(result.content[0].text).toContain("outside WINT_ALLOWED_UPLOAD_DIRS");
+          expect(mockPost).not.toHaveBeenCalled();
+        } finally {
+          rmSync(other, { recursive: true, force: true });
+        }
+      });
+
+      it("rejects a sibling dir sharing the allowed dir's prefix", async () => {
+        const sibling = tmpDir + "-evil";
+        mkdirSync(sibling);
+        try {
+          const filePath = join(sibling, "x.png");
+          writeFileSync(filePath, "x");
+          const result = await getTool().handler({ mode: "file_upload", filePath });
+          expect(result.isError).toBe(true);
+          expect(result.content[0].text).toContain("outside WINT_ALLOWED_UPLOAD_DIRS");
+        } finally {
+          rmSync(sibling, { recursive: true, force: true });
+        }
+      });
+
+      it("rejects a symlink inside the allowed dir pointing outside it", async () => {
+        const other = mkdtempSync(join(tmpdir(), "wint-mcp-other-"));
+        try {
+          const target = join(other, "secret.png");
+          writeFileSync(target, "x");
+          const link = join(tmpDir, "innocent.png");
+          symlinkSync(target, link);
+          const result = await getTool().handler({ mode: "file_upload", filePath: link });
+          expect(result.isError).toBe(true);
+          expect(result.content[0].text).toContain("outside WINT_ALLOWED_UPLOAD_DIRS");
+          expect(mockPost).not.toHaveBeenCalled();
+        } finally {
+          rmSync(other, { recursive: true, force: true });
+        }
+      });
+
+      it("rejects '..' traversal out of the allowed dir", async () => {
+        const result = await getTool().handler({
+          mode: "file_upload",
+          filePath: join(tmpDir, "..", "..", "etc", "hosts.png"),
+        });
+        expect(result.isError).toBe(true);
+        expect(mockPost).not.toHaveBeenCalled();
+      });
+
+      it.each(["id_rsa", ".env", "notes.txt", "data.bin"])("rejects disallowed extension (%s)", async (name) => {
+        const filePath = join(tmpDir, name);
+        writeFileSync(filePath, "x");
+        const result = await getTool().handler({ mode: "file_upload", filePath });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("is not allowed");
+        expect(mockPost).not.toHaveBeenCalled();
+      });
+
+      it("rejects a .png symlink resolving to a non-image file", async () => {
+        const target = join(tmpDir, "secrets.txt");
+        writeFileSync(target, "x");
+        const link = join(tmpDir, "pic.png");
+        symlinkSync(target, link);
+        const result = await getTool().handler({ mode: "file_upload", filePath: link });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("different extension");
+      });
+
+      it("rejects a directory with an allowed extension", async () => {
+        mkdirSync(join(tmpDir, "folder.png"));
+        const result = await getTool().handler({ mode: "file_upload", filePath: join(tmpDir, "folder.png") });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("not a regular file");
+      });
+
+      it("rejects files over WINT_MAX_UPLOAD_BYTES", async () => {
+        process.env.WINT_MAX_UPLOAD_BYTES = "4";
+        const filePath = join(tmpDir, "big.png");
+        writeFileSync(filePath, "hello");
+        const result = await getTool().handler({ mode: "file_upload", filePath });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("limit is 4");
+        expect(mockPost).not.toHaveBeenCalled();
+      });
+
+      it("rejects base64Content over WINT_MAX_UPLOAD_BYTES", async () => {
+        process.env.WINT_MAX_UPLOAD_BYTES = "4";
+        const result = await getTool().handler({
+          mode: "file_upload",
+          base64Content: "aGVsbG8gd29ybGQ=",
+          contentType: "image/png",
+          fileName: "x.png",
+        });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("limit is 4");
+      });
+
+      it("accepts files in any of several allowed dirs", async () => {
+        const other = mkdtempSync(join(tmpdir(), "wint-mcp-other-"));
+        try {
+          process.env.WINT_ALLOWED_UPLOAD_DIRS = `/nonexistent-but-unused-${Date.now()}:${other}`;
+          // first entry doesn't exist → configuration error, surfaced clearly
+          const filePath = join(other, "ok.png");
+          writeFileSync(filePath, "hello");
+          let result = await getTool().handler({ mode: "file_upload", filePath });
+          expect(result.isError).toBe(true);
+          expect(result.content[0].text).toContain("does not exist");
+
+          process.env.WINT_ALLOWED_UPLOAD_DIRS = `${tmpDir}:${other}`;
+          result = await getTool().handler({ mode: "file_upload", filePath });
+          expect(result.isError).toBeUndefined();
+          expect(mockPost).toHaveBeenCalledTimes(1);
+        } finally {
+          rmSync(other, { recursive: true, force: true });
+        }
+      });
+
+      it("rejects the filesystem root as an allowed dir", async () => {
+        process.env.WINT_ALLOWED_UPLOAD_DIRS = "/";
+        const filePath = join(tmpDir, "receipt.png");
+        writeFileSync(filePath, "hello");
+        const result = await getTool().handler({ mode: "file_upload", filePath });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("filesystem root");
+      });
+
+      it("rejects relative allowed dirs", async () => {
+        process.env.WINT_ALLOWED_UPLOAD_DIRS = "uploads";
+        const filePath = join(tmpDir, "receipt.png");
+        writeFileSync(filePath, "hello");
+        const result = await getTool().handler({ mode: "file_upload", filePath });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("must be absolute");
+      });
     });
 
     it("reads file from disk and base64-encodes it", async () => {
@@ -192,17 +351,8 @@ describe("wint_receipt", () => {
       expect(call.ContentType).toBe("image/jpeg");
     });
 
-    it("falls back to application/octet-stream for unknown extensions", async () => {
-      const filePath = join(tmpDir, "data.bin");
-      writeFileSync(filePath, "stuff");
-      const tool = getTool();
-      await tool.handler({ mode: "file_upload", filePath });
-      const call = mockPost.mock.calls[0][1];
-      expect(call.ContentType).toBe("application/octet-stream");
-    });
-
     it("allows overriding contentType and fileName when filePath is given", async () => {
-      const filePath = join(tmpDir, "raw.bin");
+      const filePath = join(tmpDir, "raw.pdf");
       writeFileSync(filePath, "hello");
       const tool = getTool();
       await tool.handler({
@@ -323,6 +473,8 @@ describe("wint_receipt", () => {
 
     it("supports filePath (reads from disk, auto-detects contentType + fileName)", async () => {
       const tmpDir = mkdtempSync(join(tmpdir(), "wint-mcp-test-"));
+      const origDirs = process.env.WINT_ALLOWED_UPLOAD_DIRS;
+      process.env.WINT_ALLOWED_UPLOAD_DIRS = tmpDir;
       try {
         const filePath = join(tmpDir, "scan.png");
         writeFileSync(filePath, "hello");
@@ -346,6 +498,8 @@ describe("wint_receipt", () => {
         });
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
+        if (origDirs === undefined) delete process.env.WINT_ALLOWED_UPLOAD_DIRS;
+        else process.env.WINT_ALLOWED_UPLOAD_DIRS = origDirs;
       }
     });
 

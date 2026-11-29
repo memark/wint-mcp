@@ -36,16 +36,97 @@ export interface FileInput {
   fileName?: string;
 }
 
+// --- filePath sandbox ---
+// The server process can read anything the user can, and the model choosing the path may be
+// prompt-injected. So filePath is disabled unless WINT_ALLOWED_UPLOAD_DIRS names one or more
+// root directories; the resolved file (after following symlinks) must live under one of them,
+// carry a known receipt extension, and be under the size cap.
+
+const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+export function maxUploadBytes(): number {
+  const raw = process.env.WINT_MAX_UPLOAD_BYTES;
+  if (!raw) return DEFAULT_MAX_UPLOAD_BYTES;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`WINT_MAX_UPLOAD_BYTES must be a positive integer (got: ${raw})`);
+  }
+  return n;
+}
+
+/** Real paths of the configured upload roots. Empty array = filePath disabled. */
+async function allowedUploadDirs(): Promise<string[]> {
+  const raw = process.env.WINT_ALLOWED_UPLOAD_DIRS;
+  if (!raw) return [];
+  const dirs = raw.split(path.delimiter).map((s) => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const dir of dirs) {
+    if (!path.isAbsolute(dir)) {
+      throw new Error(`WINT_ALLOWED_UPLOAD_DIRS entries must be absolute (got: ${dir})`);
+    }
+    let real: string;
+    try {
+      real = await fs.realpath(dir);
+    } catch {
+      throw new Error(`WINT_ALLOWED_UPLOAD_DIRS entry does not exist: ${dir}`);
+    }
+    if (real === path.parse(real).root) {
+      throw new Error(`WINT_ALLOWED_UPLOAD_DIRS must not include the filesystem root`);
+    }
+    out.push(real);
+  }
+  return out;
+}
+
+function isWithin(file: string, dir: string): boolean {
+  return file.startsWith(dir + path.sep);
+}
+
+async function readAllowedFile(filePath: string): Promise<Buffer> {
+  if (!path.isAbsolute(filePath)) {
+    throw new Error(
+      `filePath must be an absolute path (got: ${filePath}). Relative paths resolve against the MCP server's working directory, which is rarely what you want — pass the full path instead.`,
+    );
+  }
+  const dirs = await allowedUploadDirs();
+  if (dirs.length === 0) {
+    throw new Error(
+      "filePath uploads are disabled. Set WINT_ALLOWED_UPLOAD_DIRS to the directories receipts may be read from, or pass base64Content instead.",
+    );
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  if (!(ext in CONTENT_TYPE_BY_EXT)) {
+    throw new Error(
+      `filePath extension '${ext || "(none)"}' is not allowed. Allowed: ${Object.keys(CONTENT_TYPE_BY_EXT).join(", ")}`,
+    );
+  }
+  // Resolve symlinks before the prefix check so a link inside an allowed dir can't point out of it.
+  const real = await fs.realpath(filePath);
+  if (!dirs.some((d) => isWithin(real, d))) {
+    throw new Error(`filePath is outside WINT_ALLOWED_UPLOAD_DIRS: ${filePath}`);
+  }
+  if (path.extname(real).toLowerCase() !== ext) {
+    throw new Error(`filePath resolves to a file with a different extension: ${filePath}`);
+  }
+  const fh = await fs.open(real, "r");
+  try {
+    const stat = await fh.stat();
+    if (!stat.isFile()) throw new Error(`filePath is not a regular file: ${filePath}`);
+    const max = maxUploadBytes();
+    if (stat.size > max) {
+      throw new Error(`filePath is ${stat.size} bytes; limit is ${max} (WINT_MAX_UPLOAD_BYTES)`);
+    }
+    return await fh.readFile();
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function loadFileInput(
   args: FileInput,
 ): Promise<{ data: string; contentType: string; fileName: string }> {
   if (args.filePath) {
-    if (!path.isAbsolute(args.filePath)) {
-      throw new Error(
-        `filePath must be an absolute path (got: ${args.filePath}). Relative paths resolve against the MCP server's working directory, which is rarely what you want — pass the full path instead.`,
-      );
-    }
-    const buf = await fs.readFile(args.filePath);
+    const buf = await readAllowedFile(args.filePath);
     const data = buf.toString("base64");
     const fileName = args.fileName ?? path.basename(args.filePath);
     const contentType = args.contentType ?? guessContentType(fileName);
@@ -54,6 +135,11 @@ export async function loadFileInput(
   if (args.base64Content) {
     if (!args.contentType) throw new Error("contentType is required when using base64Content");
     if (!args.fileName) throw new Error("fileName is required when using base64Content");
+    const approxBytes = Math.floor((args.base64Content.length * 3) / 4);
+    const max = maxUploadBytes();
+    if (approxBytes > max) {
+      throw new Error(`base64Content is ~${approxBytes} bytes; limit is ${max} (WINT_MAX_UPLOAD_BYTES)`);
+    }
     return { data: args.base64Content, contentType: args.contentType, fileName: args.fileName };
   }
   throw new Error("File input required: provide filePath (preferred) or base64Content + contentType + fileName");
@@ -147,7 +233,7 @@ export function receiptTools(): WintTool[] {
         .string()
         .optional()
         .describe(
-          "For mode=file_upload/upload_image: absolute path to a local file. RECOMMENDED — the server reads and base64-encodes from disk (fast, no token cost for the body). contentType and fileName are auto-detected from the path; pass them to override.",
+          "For mode=file_upload/upload_image: absolute path to a local image/PDF inside WINT_ALLOWED_UPLOAD_DIRS (disabled if unset). RECOMMENDED — the server reads and base64-encodes from disk (fast, no token cost for the body). contentType and fileName are auto-detected from the path; pass them to override.",
         ),
       base64Content: z
         .string()

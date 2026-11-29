@@ -132,7 +132,7 @@ Use cases: read-only deployments, per-agent permission scopes, demos.
 
 `wint_receipt` modes `file_upload` and `upload_image` take a file via **either**:
 
-- **`filePath`** (recommended) — absolute path to a local file. The server reads from disk and base64-encodes it. The model spends tokens only on the path. `contentType` and `fileName` are auto-detected from the extension; pass them to override.
+- **`filePath`** (recommended) — absolute path to a local file inside `WINT_ALLOWED_UPLOAD_DIRS` (see below). The server reads from disk and base64-encodes it. The model spends tokens only on the path. `contentType` and `fileName` are auto-detected from the extension; pass them to override.
 - **`base64Content` + `contentType` + `fileName`** — only when the file isn't on disk (e.g. the model synthesized it). Every byte costs tokens — avoid this for anything larger than a few KB.
 
 ```jsonc
@@ -152,14 +152,29 @@ wint_receipt({
 })
 ```
 
-Recognized extensions for auto-detect: `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.heic`/`.heif`, `.bmp`, `.tif`/`.tiff`, `.pdf`. Anything else falls back to `application/octet-stream` — pass `contentType` explicitly in that case.
+Allowed `filePath` extensions (also used for content-type auto-detect): `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.heic`/`.heif`, `.bmp`, `.tif`/`.tiff`, `.pdf`. Anything else is rejected.
 
 `filePath` must be **absolute**. Relative paths are rejected with a clear error rather than silently resolving against the MCP server's working directory (which is rarely where you'd expect — Claude Desktop launches the binary from its own install dir).
 
+### Upload sandbox: `WINT_ALLOWED_UPLOAD_DIRS`
+
+`filePath` is **disabled unless `WINT_ALLOWED_UPLOAD_DIRS` is set**. It takes a `:`-separated list of absolute directories:
+
+```json
+"env": {
+  "WINT_ALLOWED_UPLOAD_DIRS": "/Users/me/Receipts:/Users/me/Downloads/receipts",
+  "WINT_MAX_UPLOAD_BYTES": "10485760"
+}
+```
+
+- The file and the allowed dirs are resolved with `realpath`, so symlinks and `..` can't escape a root.
+- The file must be a regular file with one of the allowed extensions, and its resolved target must keep that extension.
+- Size is capped by `WINT_MAX_UPLOAD_BYTES` (default 10 MB). The cap applies to `base64Content` too.
+- The filesystem root `/` is rejected as an allowed dir.
+
 ## Security notes
 
-- **Unsandboxed file reads.** `filePath` uploads use `fs.readFile`, so the MCP process can read any file the user account can. A prompt-injection attack could trick the agent into uploading sensitive files (e.g. `~/.ssh/id_rsa`, `.env` files) to Wint storage. Treat the MCP's filesystem access as equivalent to your own user account; if you're forwarding untrusted prompts, review uploads before they land in Wint.
-- **No allowlist yet.** A future `WINT_ALLOWED_UPLOAD_DIRS` env var to restrict reads to specific roots is on the wishlist but not implemented. For now, the only restriction is the OS-level permissions on the running user.
+- **Sandboxed file reads.** `filePath` uploads are off unless `WINT_ALLOWED_UPLOAD_DIRS` is set, and are then limited to image/PDF files under those roots (after symlink resolution) within a size cap. This blocks a prompt-injected agent from uploading e.g. `~/.ssh/id_rsa` or `.env` files into Wint (from where they could be attached to an outgoing invoice). Keep the allowed dirs narrow.
 - **Escape hatch is opt-in and read-only.** Wint integration keys carry the full power of your Wint user, so a generic write proxy would bypass every curated-tool restriction (e.g. `PUT /api/IncomingInvoice/UpdatePaymentDetails/{id}` to swap a bankgiro before BankID batch signing). `wint_api_call` is only loaded with `WINT_ENABLE_FALLBACK=1` and only issues `GET`.
 - **API path restriction.** `wint_api_call` is restricted to paths starting with `/api/` via `validateApiPath` in `src/security.ts`. It cannot be used to hit non-Wint endpoints, traverse out of the API namespace, or include `..` / `//` / backslashes / null bytes.
 - **Error sanitization.** API errors are stripped of `config` (which holds auth credentials) before being returned. Response bodies are truncated at 2KB to avoid leaking large payloads back to the model.
