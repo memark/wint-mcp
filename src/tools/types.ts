@@ -74,36 +74,100 @@ export interface DomainToolConfig {
   includePagination?: boolean;
 }
 
-function readToolModes(toolName: string): string[] | null {
-  const raw = process.env.WINT_TOOL_MODES;
-  if (!raw) return null;
-  // Format: "wint_invoice:list,get,pdf;wint_voucher:list,get"
+// --- WINT_TOOL_MODES (default-deny allowlist) ---
+
+/** Parsed WINT_TOOL_MODES: tool name → allowed mode names, or "*" for every mode. */
+export type ToolModesConfig = Map<string, string[] | "*">;
+
+/**
+ * Parse a WINT_TOOL_MODES value. Format: "wint_invoice:list,get;wint_voucher:*".
+ * Throws on malformed entries, duplicate tool names, or empty mode lists, so a typo
+ * fails loudly at startup instead of silently widening the allowed surface.
+ */
+export function parseToolModes(raw: string): ToolModesConfig {
+  const out: ToolModesConfig = new Map();
   const entries = raw.split(";").map((s) => s.trim()).filter(Boolean);
   for (const entry of entries) {
     const colonIdx = entry.indexOf(":");
-    if (colonIdx < 0) continue;
+    if (colonIdx < 0) {
+      throw new Error(`WINT_TOOL_MODES: malformed entry '${entry}' (expected 'tool:mode1,mode2' or 'tool:*')`);
+    }
     const name = entry.slice(0, colonIdx).trim();
-    const modeList = entry.slice(colonIdx + 1).trim();
-    if (name === toolName) {
-      return modeList.split(",").map((s) => s.trim()).filter(Boolean);
+    const modes = entry
+      .slice(colonIdx + 1)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!name) throw new Error(`WINT_TOOL_MODES: missing tool name in entry '${entry}'`);
+    if (out.has(name)) throw new Error(`WINT_TOOL_MODES: tool '${name}' listed more than once`);
+    if (modes.length === 0) throw new Error(`WINT_TOOL_MODES: no modes given for tool '${name}'`);
+    if (modes.includes("*")) {
+      if (modes.length > 1) throw new Error(`WINT_TOOL_MODES: '*' cannot be combined with other modes for '${name}'`);
+      out.set(name, "*");
+    } else {
+      out.set(name, modes);
     }
   }
-  return null;
+  return out;
 }
+
+/** Returns the parsed config, or null when WINT_TOOL_MODES is unset/blank (= no restriction). */
+export function readToolModesEnv(): ToolModesConfig | null {
+  const raw = process.env.WINT_TOOL_MODES;
+  if (!raw || raw.trim() === "") return null;
+  return parseToolModes(raw);
+}
+
+/**
+ * Check every tool and mode named in the config against the full catalog of domain tools.
+ * Throws listing every unknown tool/mode so the server refuses to start on a typo.
+ */
+export function validateToolModes(config: ToolModesConfig, catalog: Map<string, string[]>): void {
+  const problems: string[] = [];
+  for (const [tool, modes] of config) {
+    const known = catalog.get(tool);
+    if (!known) {
+      problems.push(`unknown tool '${tool}'`);
+      continue;
+    }
+    if (modes === "*") continue;
+    for (const m of modes) {
+      if (!known.includes(m)) problems.push(`unknown mode '${m}' for '${tool}' (valid: ${known.join(", ")})`);
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(`WINT_TOOL_MODES: ${problems.join("; ")}`);
+  }
+}
+
+/**
+ * Allowed modes for one tool. null = no restriction (env unset).
+ * When WINT_TOOL_MODES is set, tools it doesn't name get [] and are dropped (default-deny).
+ */
+function allowedModesFor(toolName: string): string[] | "*" | null {
+  const config = readToolModesEnv();
+  if (!config) return null;
+  return config.get(toolName) ?? [];
+}
+
+/** Every domain tool defined so far, with its full (unfiltered) mode list. Used for validation. */
+export const TOOL_CATALOG: Map<string, string[]> = new Map();
 
 /**
  * Build a single mode-dispatched WintTool from a list of mode definitions.
  *
- * Returns null if WINT_TOOL_MODES filters out every mode for this tool — registry drops nulls.
+ * Returns null if WINT_TOOL_MODES filters out every mode for this tool (including tools it
+ * doesn't name at all — default-deny) — registry drops nulls.
  *
  * Standard schema: { mode, id?, filters?, data?, options? } + pagination + per-tool extras.
  * Handler validates each mode's required keys, dispatches, and wraps the result via formatResult.
  */
 export function defineDomainTool(cfg: DomainToolConfig): WintTool | null {
-  const allowedFromEnv = readToolModes(cfg.name);
-  const modes = allowedFromEnv
-    ? cfg.modes.filter((m) => allowedFromEnv.includes(m.name))
-    : cfg.modes;
+  TOOL_CATALOG.set(cfg.name, cfg.modes.map((m) => m.name));
+
+  const allowed = allowedModesFor(cfg.name);
+  const modes =
+    allowed === null || allowed === "*" ? cfg.modes : cfg.modes.filter((m) => allowed.includes(m.name));
 
   if (modes.length === 0) return null;
 

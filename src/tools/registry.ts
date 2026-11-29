@@ -1,4 +1,4 @@
-import { WintTool } from "./types.js";
+import { WintTool, TOOL_CATALOG, readToolModesEnv, validateToolModes } from "./types.js";
 import { fallbackTool } from "./fallback.js";
 import { endpointLookupTool } from "./endpoint-lookup.js";
 import { invoicingTools } from "./invoicing.js";
@@ -45,15 +45,24 @@ function escapeHatchTools(): WintTool[] {
 }
 
 export function getAllTools(): WintTool[] {
-  const envModules = process.env.WINT_MODULES;
+  // Parse first so a malformed WINT_TOOL_MODES throws before anything else happens.
+  const toolModes = readToolModesEnv();
 
-  if (!envModules || envModules.trim() === "") {
-    const tools = Object.values(moduleMap).flatMap((fn) => fn());
-    return [...tools, ...escapeHatchTools()];
+  // Run every factory (cheap, no I/O) so TOOL_CATALOG knows every tool and mode, even
+  // for modules excluded by WINT_MODULES. That lets us reject typos regardless of which
+  // modules are loaded.
+  const byModule = new Map(Object.entries(moduleMap).map(([key, fn]) => [key, fn()]));
+
+  if (toolModes) {
+    validateToolModes(toolModes, TOOL_CATALOG);
   }
 
-  const requested = envModules.split(",").map((s) => s.trim());
-  const tools = requested.flatMap((key) => moduleMap[key]?.() ?? []);
+  const envModules = process.env.WINT_MODULES;
+  const requested =
+    !envModules || envModules.trim() === ""
+      ? MODULE_NAMES
+      : envModules.split(",").map((s) => s.trim());
+  const tools = requested.flatMap((key) => byModule.get(key) ?? []);
 
   return [...tools, ...escapeHatchTools()];
 }

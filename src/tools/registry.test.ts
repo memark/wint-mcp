@@ -237,11 +237,76 @@ describe("getAllTools", () => {
       expect(result.isError).toBe(true);
     });
 
-    it("drops a tool entirely if no modes remain", () => {
-      process.env.WINT_TOOL_MODES = "wint_invoice:nonexistent_mode";
-      const tools = getAllTools();
-      const invoice = tools.find((t) => t.name === "wint_invoice");
-      expect(invoice).toBeUndefined();
+    it("default-deny: tools not named are dropped", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:list";
+      const names = getAllTools().map((t) => t.name);
+      expect(names).toEqual(["wint_invoice"]);
+    });
+
+    it("default-deny: naming one tool does not leave wint_salary approve reachable", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:list,get";
+      const names = getAllTools().map((t) => t.name);
+      expect(names).not.toContain("wint_salary");
+    });
+
+    it("'*' allows every mode of a tool", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:*";
+      const invoice = getAllTools().find((t) => t.name === "wint_invoice")!;
+      for (const m of ["list", "get", "create", "update", "delete", "send", "send_reminder", "pdf"]) {
+        expect(invoice.description).toContain(`- ${m}:`);
+      }
+    });
+
+    it("throws on an unknown tool name (typo)", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoices:list";
+      expect(() => getAllTools()).toThrow(/unknown tool 'wint_invoices'/);
+    });
+
+    it("throws on an unknown mode name", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:list,nonexistent_mode";
+      expect(() => getAllTools()).toThrow(/unknown mode 'nonexistent_mode' for 'wint_invoice'/);
+    });
+
+    it("reports every problem at once", () => {
+      process.env.WINT_TOOL_MODES = "wint_nope:list;wint_invoice:bogus";
+      expect(() => getAllTools()).toThrow(/unknown tool 'wint_nope'.*unknown mode 'bogus'/);
+    });
+
+    it("throws on a malformed entry with no colon", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice";
+      expect(() => getAllTools()).toThrow(/malformed entry/);
+    });
+
+    it("throws on an empty mode list", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:";
+      expect(() => getAllTools()).toThrow(/no modes given/);
+    });
+
+    it("throws on a duplicated tool", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:list;wint_invoice:get";
+      expect(() => getAllTools()).toThrow(/more than once/);
+    });
+
+    it("throws when '*' is mixed with explicit modes", () => {
+      process.env.WINT_TOOL_MODES = "wint_invoice:*,list";
+      expect(() => getAllTools()).toThrow(/cannot be combined/);
+    });
+
+    it("validates tool names even when their module isn't loaded", () => {
+      process.env.WINT_MODULES = "receipts";
+      process.env.WINT_TOOL_MODES = "wint_receipt:list;wint_salry:report";
+      expect(() => getAllTools()).toThrow(/unknown tool 'wint_salry'/);
+    });
+
+    it("accepts a known tool whose module isn't loaded (just not exposed)", () => {
+      process.env.WINT_MODULES = "receipts";
+      process.env.WINT_TOOL_MODES = "wint_receipt:list;wint_salary:report";
+      expect(getAllTools().map((t) => t.name)).toEqual(["wint_receipt"]);
+    });
+
+    it("blank WINT_TOOL_MODES means no restriction", () => {
+      process.env.WINT_TOOL_MODES = "   ";
+      expect(getAllTools()).toHaveLength(16);
     });
 
     it("filters multiple tools independently", () => {

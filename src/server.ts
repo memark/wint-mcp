@@ -9,6 +9,12 @@ export function createServer(): McpServer {
 
   const tools = getAllTools();
 
+  if (!process.env.WINT_TOOL_MODES?.trim()) {
+    console.error(
+      "[wint] WARNING: WINT_TOOL_MODES is unset — every mode of every loaded tool (including writes, sends and approvals) is exposed. Set WINT_TOOL_MODES to an explicit allowlist.",
+    );
+  }
+
   for (const tool of tools) {
     const hasParams = Object.keys(tool.schema).length > 0;
     if (hasParams) {

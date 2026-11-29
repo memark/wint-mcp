@@ -111,15 +111,20 @@ You can narrow the tool surface with two env vars (they compose):
 }
 ```
 
-**`WINT_TOOL_MODES`** — within each loaded tool, allow only specific modes. Format: `tool:mode1,mode2;tool:mode1`.
+**`WINT_TOOL_MODES`** — an explicit **allowlist** of tools and modes. Format: `tool:mode1,mode2;tool:*` (`*` = every mode of that tool).
 
 ```json
 "env": {
-  "WINT_TOOL_MODES": "wint_invoice:list,get,pdf;wint_voucher:list,get"
+  "WINT_TOOL_MODES": "wint_invoice:list,get;wint_voucher:list,get;wint_customer:*"
 }
 ```
 
-If filtering leaves a tool with zero modes, that tool is dropped entirely. `wint_endpoint_lookup` and `wint_api_call` are governed only by `WINT_ENABLE_FALLBACK`.
+When set, it is **default-deny**:
+
+- Tools not named are dropped entirely.
+- An unknown tool or mode name (e.g. `wint_invoices`), a malformed entry, a duplicated tool or an empty mode list makes the server **refuse to start**, listing every problem. A typo can't silently widen the surface.
+
+When unset, every mode of every loaded tool is exposed and the server logs a warning to stderr. `wint_endpoint_lookup` and `wint_api_call` are governed only by `WINT_ENABLE_FALLBACK`.
 
 Use cases: read-only deployments, per-agent permission scopes, demos.
 
