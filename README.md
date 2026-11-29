@@ -17,7 +17,7 @@ In Wint, go to **Settings > Integrations > Custom integrations** and create a ne
 ```bash
 git clone <repo-url> wint-mcp
 cd wint-mcp
-npm install
+npm ci   # installs exactly what package-lock.json pins; avoid `npm install`, which can float ^ ranges
 npm run build
 ```
 
