@@ -3,12 +3,13 @@ import { wintClient } from "../auth/client.js";
 import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 
 export function articleTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_article",
     summary: "Manage articles/products: list, create, search.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List articles with pagination. Returns article number, name, price, VAT, unit.",
         handler: async (args) => wintClient.get("/api/Article", mergeListParams(args)),
       },
@@ -21,6 +22,7 @@ export function articleTools(): WintTool[] {
       },
       {
         name: "search",
+        readOnly: true,
         description: "Search articles by name. Required: searchName.",
         required: ["searchName"],
         handler: async (args) =>
@@ -31,5 +33,5 @@ export function articleTools(): WintTool[] {
       searchName: z.string().optional().describe("For mode=search: article name to search."),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

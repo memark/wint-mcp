@@ -4,19 +4,21 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function companyTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_company",
     summary:
       "Companies, employees, and global search: get, list, select, global_search, employee_list, employee_get, search_persons.",
     modes: [
       {
         name: "get",
+        readOnly: true,
         description: "Get company details by id (integer). Required: id.",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Company/${sanitizePathParam(args.id)}`),
       },
       {
         name: "list",
+        readOnly: true,
         description: "List all companies accessible to the authenticated user. No params.",
         handler: async () => wintClient.get("/api/Company"),
       },
@@ -29,6 +31,7 @@ export function companyTools(): WintTool[] {
       },
       {
         name: "global_search",
+        readOnly: true,
         description:
           "Search across all Wint modules (invoices, incoming invoices, receipts, customers, suppliers, persons, articles). Required: SearchStr (string).",
         required: ["SearchStr"],
@@ -36,17 +39,20 @@ export function companyTools(): WintTool[] {
       },
       {
         name: "employee_list",
+        readOnly: true,
         description: "List employees in the current company. Pagination supported.",
         handler: async (args) => wintClient.get("/api/Employees", mergeListParams(args)),
       },
       {
         name: "employee_get",
+        readOnly: true,
         description: "Get employee details by id. Required: id (integer).",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Employees/${sanitizePathParam(args.id)}`),
       },
       {
         name: "search_persons",
+        readOnly: true,
         description: "Search persons (employees/contacts) within the current company. Optional: SearchStr.",
         handler: async (args) =>
           wintClient.get("/api/Company/SearchPersons", args.SearchStr ? { SearchStr: args.SearchStr } : {}),
@@ -57,5 +63,5 @@ export function companyTools(): WintTool[] {
       SearchStr: z.string().optional().describe("For mode=global_search or search_persons: search string."),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

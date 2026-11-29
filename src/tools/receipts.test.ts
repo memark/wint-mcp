@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync, symlinkSync, mkdirSync } from "node
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { receiptTools } from "./receipts.js";
+import { domainTool } from "./test-helpers.js";
 
 vi.mock("../auth/client.js", () => ({
   wintClient: {
@@ -20,7 +21,7 @@ const mockPost = vi.mocked(wintClient.post);
 const mockPut = vi.mocked(wintClient.put);
 
 function getTool() {
-  const tool = receiptTools().find((t) => t.name === "wint_receipt");
+  const tool = domainTool(receiptTools(), "wint_receipt");
   if (!tool) throw new Error("wint_receipt tool not found");
   return tool;
 }

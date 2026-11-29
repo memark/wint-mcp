@@ -3,19 +3,21 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function incomingInvoiceTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_incoming_invoice",
     summary:
       "Incoming (supplier) invoices and suppliers: list, get, create, update, sign, certify, cancel, send_to_person, supplier_list, supplier_get.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description:
           "List incoming invoices. filters → {InvoiceDateFrom?, InvoiceDateTo?, DueDateFrom?, DueDateTo?, PaymentDateFrom?, PaymentDateTo? (ISO 8601), States?: number[], SupplierId?, OnlyMine?}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/IncomingInvoice", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single incoming invoice. Required: id.",
         required: ["id"],
         handler: async (args) =>
@@ -70,6 +72,7 @@ export function incomingInvoiceTools(): WintTool[] {
       },
       {
         name: "supplier_list",
+        readOnly: true,
         description:
           "List incoming invoice suppliers. filters → {Name?, HasRules?, HasUnpaidInvoices?}. Pagination supported.",
         handler: async (args) =>
@@ -77,6 +80,7 @@ export function incomingInvoiceTools(): WintTool[] {
       },
       {
         name: "supplier_get",
+        readOnly: true,
         description: "Get an incoming invoice supplier by id. Required: id (supplier ID).",
         required: ["id"],
         handler: async (args) =>
@@ -84,5 +88,5 @@ export function incomingInvoiceTools(): WintTool[] {
       },
     ],
   });
-  return tool ? [tool] : [];
+  return tools;
 }

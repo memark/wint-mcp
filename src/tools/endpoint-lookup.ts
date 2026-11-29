@@ -18,6 +18,8 @@ function getGroupSection(group: string): string | null {
 
 export const endpointLookupTool: WintTool = {
   name: "wint_endpoint_lookup",
+  // Reads the bundled spec only; never touches the network.
+  annotations: { title: "Wint endpoint lookup", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   description:
     "Look up Wint API endpoints by resource group. Returns the list of paths and descriptions under that group. Use this before wint_api_call (read-only GET) when you need to find a specific endpoint that isn't covered by a curated domain tool.",
   schema: {

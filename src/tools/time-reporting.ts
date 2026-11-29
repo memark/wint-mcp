@@ -3,12 +3,13 @@ import { WintTool, defineDomainTool } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function timeReportingTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_time_reporting",
     summary: "Time reports and projects: report_list, report_create, project_list, project_get.",
     modes: [
       {
         name: "report_list",
+        readOnly: true,
         description:
           "List time reports. Optional filters → {StartDate, EndDate (ISO 8601), EmployeeId (integer)}.",
         handler: async (args) => wintClient.get("/api/TimeReport/Filter", args.filters ?? {}),
@@ -22,11 +23,13 @@ export function timeReportingTools(): WintTool[] {
       },
       {
         name: "project_list",
+        readOnly: true,
         description: "List time reporting projects. No params. Returns name, manager, status, budget.",
         handler: async () => wintClient.get("/api/TimeReportingProject/Report"),
       },
       {
         name: "project_get",
+        readOnly: true,
         description: "Get a single time reporting project. Required: id (GUID).",
         required: ["id"],
         handler: async (args) =>
@@ -35,5 +38,5 @@ export function timeReportingTools(): WintTool[] {
     ],
     includePagination: false,
   });
-  return tool ? [tool] : [];
+  return tools;
 }

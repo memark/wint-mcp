@@ -146,19 +146,21 @@ export async function loadFileInput(
 }
 
 export function receiptTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_receipt",
     summary:
       "Receipts/expense reports: list, get, create, update, sign, file_upload, upload_image, categories, payment_methods. States: 0=Draft, 1=Created, 2=Sent, 3=AwaitingApproval, 5=Approved, 6=Paid, 7=Cancelled, 8=SentBack, 10=ClassifiedWintCard.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description:
           "List receipts. filters → {CreatedFromDate?, CreatedToDate? (ISO 8601), State?, States?: number[], Currency?, AmountFrom?, AmountTo?}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/Receipt", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single receipt by id.",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Receipt/${sanitizePathParam(args.id)}`),
@@ -219,11 +221,13 @@ export function receiptTools(): WintTool[] {
       },
       {
         name: "categories",
+        readOnly: true,
         description: "List available receipt categories (lookup data). No params.",
         handler: async () => wintClient.get("/api/ReceiptCategory"),
       },
       {
         name: "payment_methods",
+        readOnly: true,
         description: "List available receipt payment methods (cash, card, WintCard). No params.",
         handler: async () => wintClient.get("/api/ReceiptPaymentMethod"),
       },
@@ -255,5 +259,5 @@ export function receiptTools(): WintTool[] {
         ),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

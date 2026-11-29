@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { getAllTools } from "./registry.js";
 import { formatError } from "./types.js";
+import { domainTool } from "./test-helpers.js";
 
 // Mock the client so registry can load without env vars
 vi.mock("../auth/client.js", () => ({
@@ -129,11 +130,12 @@ const PATH_TRAVERSAL_CASES: Array<{ tool: string; description: string; buildArgs
 
 describe("cross-cutting security: path traversal", () => {
   const tools = getAllTools();
-  const toolByName = new Map(tools.map((t) => [t.name, t]));
 
   for (const testCase of PATH_TRAVERSAL_CASES) {
-    const tool = toolByName.get(testCase.tool);
-    if (!tool) continue;
+    // Route by mode across the read/write split. A missing tool must fail loudly, not
+    // silently skip its traversal cases.
+    const tool = domainTool(tools, testCase.tool);
+    if (!tool) throw new Error(`security test references unknown tool ${testCase.tool}`);
 
     describe(`${testCase.tool} (${testCase.description})`, () => {
       for (const payload of TRAVERSAL_PAYLOADS) {

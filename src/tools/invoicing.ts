@@ -4,19 +4,21 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function invoicingTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_invoice",
     summary:
       "Manage customer invoices: list, get, create, update, delete, send, send_reminder, pdf. Pick an operation via the mode parameter.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description:
           "List/filter invoices. filters → {Statuses?: number[] (0=NotSent, 1=Unpaid, 2=OverdueReminderSent, 3=OverdueReminderNotSent, 4=Paid, 5=Cancelled, 6=DebtCollection), CustomerIds?: number[], InvoiceDateFrom?, InvoiceDateTo?, DueDateFrom?, DueDateTo? (ISO 8601), MinTotalAmount?, MaxTotalAmount?, SerialNumberSearchText?}. Pagination supported (top-level Page/NumPerPage/OrderByProperty/OrderByDescending).",
         handler: async (args) => wintClient.get("/api/Invoice/List", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single invoice. Required: id (integer).",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Invoice/${sanitizePathParam(args.id)}`),
@@ -58,6 +60,7 @@ export function invoicingTools(): WintTool[] {
       },
       {
         name: "pdf",
+        readOnly: true,
         description:
           "Check that an invoice PDF exists and get its metadata (returns {FileName, ContentType, SizeBytes}). The PDF bytes are NOT returned. Required: id. Optional: version (0=latest, default; 1=original).",
         required: ["id"],
@@ -80,5 +83,5 @@ export function invoicingTools(): WintTool[] {
       version: z.number().optional().describe("For mode=pdf: PDF version (0=latest, 1=original). Default 0."),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

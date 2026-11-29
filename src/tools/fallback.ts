@@ -14,6 +14,7 @@ const GROUP_NAMES = Array.from(ENDPOINT_INDEX.matchAll(/\[([A-Za-z0-9_]+)\]/g)).
  */
 export const fallbackTool: WintTool = {
   name: "wint_api_call",
+  annotations: { title: "Wint API call (GET only)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   description: `Read-only escape hatch — GET any Wint/Superkoll API endpoint directly. Use this only when no curated domain tool (wint_invoice, wint_receipt, wint_salary, etc.) covers your need. Write methods (POST/PUT/DELETE/PATCH) are not available.
 
 Required: path (must start with /api/, e.g. /api/Invoice/List). Optional: params (query).

@@ -3,17 +3,19 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function quotationTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_quotation",
     summary: "Manage quotations/quotes: list, get, create, update, send.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List quotations with pagination.",
         handler: async (args) => wintClient.get("/api/Quotation", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single quotation by id.",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Quotation/${sanitizePathParam(args.id)}`),
@@ -41,5 +43,5 @@ export function quotationTools(): WintTool[] {
       },
     ],
   });
-  return tool ? [tool] : [];
+  return tools;
 }

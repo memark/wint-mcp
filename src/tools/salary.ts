@@ -4,24 +4,27 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function salaryTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_salary",
     summary:
       "Salaries, deviations, payslips, drafts, and approvals. Period params are YYYYMM integers (e.g. 202501 for Jan 2025). Modes wrap several backend resources (/WintSalary, /PersonSalary, /Salary, /SalaryDrafts, /SalaryDeviation, /SalarySpecificationDocument).",
     modes: [
       {
         name: "report",
+        readOnly: true,
         description:
           "Paged salary report (gross, employer contributions, net pay). filters → {StartPeriod?, EndPeriod? (YYYYMM), PersonIds?: number[], EmployeeName?}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/WintSalary/SalaryReport", mergeListParams(args)),
       },
       {
         name: "approval_report",
+        readOnly: true,
         description: "Salary approval report for the current due month. No params.",
         handler: async () => wintClient.get("/api/WintSalary/ApprovalReport"),
       },
       {
         name: "gross",
+        readOnly: true,
         description: "Gross salaries overview for a given year. Required: year. Pagination supported.",
         required: ["year"],
         handler: async (args) =>
@@ -29,17 +32,20 @@ export function salaryTools(): WintTool[] {
       },
       {
         name: "entries",
+        readOnly: true,
         description:
           "List individual salary entries. filters → {YearAndMonthFrom?, YearAndMonthTo? (YYYYMM), PersonIds?: number[], PayoutDateFrom?, PayoutDateTo? (ISO 8601), IsActive?}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/PersonSalary", mergeListParams(args)),
       },
       {
         name: "person_report",
+        readOnly: true,
         description: "Salary approval report per person. No params.",
         handler: async () => wintClient.get("/api/PersonSalary/PersonSalaryReport"),
       },
       {
         name: "payslip",
+        readOnly: true,
         description:
           "Payslip data for an employee and period. Required: personId (integer), yearMonth (YYYYMM integer).",
         required: ["personId", "yearMonth"],
@@ -50,12 +56,14 @@ export function salaryTools(): WintTool[] {
       },
       {
         name: "search_persons",
+        readOnly: true,
         description:
           "Search employees by name (find person IDs for other modes). filters → {SearchStr?, ExcludeSelf?, ExcludeSalaryInactive?}.",
         handler: async (args) => wintClient.get("/api/WintSalary/SearchPersons", args.filters ?? {}),
       },
       {
         name: "spec_list",
+        readOnly: true,
         description:
           "List salary specification documents (lönespecifikationer). filters → {PersonId?, Year?}. Pagination supported.",
         handler: async (args) =>
@@ -63,6 +71,7 @@ export function salaryTools(): WintTool[] {
       },
       {
         name: "drafts",
+        readOnly: true,
         description:
           "List salary drafts. filters → {From?, To? (YYYYMM), State?, States?: number[]}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/SalaryDrafts", mergeListParams(args)),
@@ -93,6 +102,7 @@ export function salaryTools(): WintTool[] {
       },
       {
         name: "deviation_list",
+        readOnly: true,
         description:
           "List salary deviations (variable pay, bonuses, absences). Optional: yearMonth (YYYYMM) — if omitted, returns all.",
         handler: async (args) => {
@@ -116,5 +126,5 @@ export function salaryTools(): WintTool[] {
       personId: z.number().optional().describe("For mode=payslip: employee person ID."),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

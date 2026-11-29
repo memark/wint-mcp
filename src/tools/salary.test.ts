@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { salaryTools } from "./salary.js";
+import { domainTool } from "./test-helpers.js";
 
 vi.mock("../auth/client.js", () => ({
   wintClient: {
@@ -15,7 +16,7 @@ import { wintClient } from "../auth/client.js";
 const mockPost = vi.mocked(wintClient.post);
 
 function getTool() {
-  const tool = salaryTools().find((t) => t.name === "wint_salary");
+  const tool = domainTool(salaryTools(), "wint_salary");
   if (!tool) throw new Error("wint_salary not found");
   return tool;
 }

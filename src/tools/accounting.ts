@@ -11,11 +11,13 @@ export function accountingTools(): WintTool[] {
     modes: [
       {
         name: "account_list",
+        readOnly: true,
         description: "List all accounts. No params. Returns account number, name, type, balance.",
         handler: async () => wintClient.get("/api/Account"),
       },
       {
         name: "account_balance",
+        readOnly: true,
         description: "Get balance for a specific account number. Required: account (integer, e.g. 1930).",
         required: ["account"],
         handler: async (args) =>
@@ -23,6 +25,7 @@ export function accountingTools(): WintTool[] {
       },
       {
         name: "dimension_list",
+        readOnly: true,
         description:
           "List accounting dimensions (cost centers, projects). filters → {TypeId?: string (UUID), CompatibilityType?: number (0=CostCenter, 1=Project)}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/Dimension", mergeListParams(args)),
@@ -36,6 +39,7 @@ export function accountingTools(): WintTool[] {
       },
       {
         name: "transaction_list",
+        readOnly: true,
         description:
           "List booked accounting transactions. filters → {BookingDateStart?, BookingDateEnd? (ISO 8601), AccountStart?, AccountEnd?, AccountRange? (e.g. '4000<4999,5000<6999-5410'), MinAmount?, MaxAmount?}. Pagination supported.",
         handler: async (args) => wintClient.get("/api/Transaction", mergeListParams(args)),
@@ -52,11 +56,13 @@ export function accountingTools(): WintTool[] {
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List vouchers with pagination.",
         handler: async (args) => wintClient.get("/api/Voucher", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single voucher by id (GUID). Required: id.",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Voucher/${sanitizePathParam(args.id)}`),
@@ -82,6 +88,7 @@ export function accountingTools(): WintTool[] {
     modes: [
       {
         name: "monthly_result",
+        readOnly: true, // POST, but a report query: reads only
         description:
           "Monthly P&L (resultaträkning) per account per month. Required: startYear, startMonth (1-12), endYear, endMonth (1-12). Optional: dimensions (array of UUIDs).",
         required: ["startYear", "startMonth", "endYear", "endMonth"],
@@ -94,6 +101,7 @@ export function accountingTools(): WintTool[] {
       },
       {
         name: "result",
+        readOnly: true, // POST, but a report query: reads only
         description:
           "Income statement (resultaträkning). Required: data → {Columns: [{StartMonth: {Year, Month}, EndMonth: {Year, Month}}, ...], Dimensions?}.",
         required: ["data"],
@@ -101,6 +109,7 @@ export function accountingTools(): WintTool[] {
       },
       {
         name: "balance",
+        readOnly: true, // POST, but a report query: reads only
         description:
           "Balance sheet (balansräkning). Required: data → {Columns: [{StartMonth: {Year, Month}, EndMonth: {Year, Month}}, ...], Dimensions?}.",
         required: ["data"],
@@ -117,7 +126,5 @@ export function accountingTools(): WintTool[] {
     },
   });
 
-  return [chartOfAccountsTool, voucherTool, financialReportTool].filter(
-    (t): t is WintTool => t !== null,
-  );
+  return [...chartOfAccountsTool, ...voucherTool, ...financialReportTool];
 }

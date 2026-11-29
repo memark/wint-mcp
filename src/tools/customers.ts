@@ -4,17 +4,19 @@ import { WintTool, defineDomainTool, mergeListParams } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function customerTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_customer",
     summary: "Manage customers (invoicing counterparties): list, get, create, update, search.",
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List customers with pagination. Returns name, org number, contact info, status.",
         handler: async (args) => wintClient.get("/api/Customer", mergeListParams(args)),
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a single customer by id (integer).",
         required: ["id"],
         handler: async (args) => wintClient.get(`/api/Customer/${sanitizePathParam(args.id)}`),
@@ -34,6 +36,7 @@ export function customerTools(): WintTool[] {
       },
       {
         name: "search",
+        readOnly: true,
         description:
           "Search customers. Required: query (string). Optional: searchType ('name'|'orgNr'|'general', default 'general').",
         required: ["query"],
@@ -57,5 +60,5 @@ export function customerTools(): WintTool[] {
         .describe("For mode=search: search type (default 'general')."),
     },
   });
-  return tool ? [tool] : [];
+  return tools;
 }

@@ -3,18 +3,20 @@ import { WintTool, defineDomainTool } from "./types.js";
 import { sanitizePathParam } from "../security.js";
 
 export function todoTools(): WintTool[] {
-  const tool = defineDomainTool({
+  const tools = defineDomainTool({
     name: "wint_todo",
     summary:
       "Todos/tasks across all modules (invoices, receipts, incoming invoices, salary, etc.). Best starting point for 'what needs attention'.",
     modes: [
       {
         name: "summary",
+        readOnly: true,
         description: "Count-based summary of pending todos by type. No params.",
         handler: async () => wintClient.get("/api/Todo/TodoSummary"),
       },
       {
         name: "list",
+        readOnly: true,
         description: "List all pending todos across modules. No params.",
         handler: async () => wintClient.get("/api/Todo"),
       },
@@ -27,5 +29,5 @@ export function todoTools(): WintTool[] {
     ],
     includePagination: false,
   });
-  return tool ? [tool] : [];
+  return tools;
 }

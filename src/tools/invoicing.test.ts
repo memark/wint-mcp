@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoicingTools } from "./invoicing.js";
+import { domainTool } from "./test-helpers.js";
 
 vi.mock("../auth/client.js", () => ({
   wintClient: {
@@ -18,7 +19,7 @@ const mockPut = vi.mocked(wintClient.put);
 const mockDelete = vi.mocked(wintClient.delete);
 
 function getTool() {
-  const tool = invoicingTools().find((t) => t.name === "wint_invoice");
+  const tool = domainTool(invoicingTools(), "wint_invoice");
   if (!tool) throw new Error("wint_invoice tool not found");
   return tool;
 }

@@ -3,11 +3,25 @@ import { sanitizeErrorForOutput } from "../security.js";
 
 export type ZodShape = Record<string, z.ZodTypeAny>;
 
+export interface ToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface WintTool {
   name: string;
   description: string;
   schema: ZodShape;
   handler: (args: Record<string, any>) => Promise<any>;
+  /** MCP tool annotations; `title` is what clients show in approval prompts. */
+  annotations?: ToolAnnotations;
+  /** For domain tools: the WINT_TOOL_MODES name this tool belongs to (e.g. wint_receipt for wint_receipt_write). */
+  baseName?: string;
+  /** For domain tools: the modes this tool dispatches. */
+  modes?: string[];
 }
 
 // Shared pagination params used by most list endpoints
@@ -88,6 +102,12 @@ export type ModeDef = {
   description: string;
   /** Top-level keys the handler requires; if any is missing the call errors before any HTTP call. */
   required?: string[];
+  /**
+   * True if the mode only reads data. Read modes go in the `<name>` tool, everything else in
+   * `<name>_write`, so a client's "always allow" on the read tool never covers a write.
+   * Defaults to false (write): a new mode must be deliberately marked read-only.
+   */
+  readOnly?: boolean;
   /** Receives the full args object. Return raw data; the framework wraps it via formatResult. */
   handler: (args: any) => Promise<any>;
 };
@@ -182,26 +202,69 @@ function allowedModesFor(toolName: string): string[] | "*" | null {
 /** Every domain tool defined so far, with its full (unfiltered) mode list. Used for validation. */
 export const TOOL_CATALOG: Map<string, string[]> = new Map();
 
+/** "wint_incoming_invoice" → "Wint incoming invoice" */
+function humanize(name: string): string {
+  const words = name.split("_");
+  return [words[0].charAt(0).toUpperCase() + words[0].slice(1), ...words.slice(1)].join(" ");
+}
+
 /**
- * Build a single mode-dispatched WintTool from a list of mode definitions.
+ * Build the mode-dispatched WintTools for one domain: `<name>` with the read-only modes and
+ * `<name>_write` with the rest. Either is omitted when it has no allowed modes, so the result
+ * is empty if WINT_TOOL_MODES filters out everything (including tools it doesn't name at all —
+ * default-deny).
  *
- * Returns null if WINT_TOOL_MODES filters out every mode for this tool (including tools it
- * doesn't name at all — default-deny) — registry drops nulls.
+ * The split exists because clients approve per tool, not per mode: with one combined tool,
+ * "always allow" for a list call would also cover create/send/approve.
  *
  * Standard schema: { mode, id?, filters?, data?, options? } + pagination + per-tool extras.
  * Handler validates each mode's required keys, dispatches, and wraps the result via formatResult.
  */
-export function defineDomainTool(cfg: DomainToolConfig): WintTool | null {
+export function defineDomainTool(cfg: DomainToolConfig): WintTool[] {
   TOOL_CATALOG.set(cfg.name, cfg.modes.map((m) => m.name));
 
   const allowed = allowedModesFor(cfg.name);
   const modes =
     allowed === null || allowed === "*" ? cfg.modes : cfg.modes.filter((m) => allowed.includes(m.name));
 
-  if (modes.length === 0) return null;
+  const readModes = modes.filter((m) => m.readOnly === true);
+  const writeModes = modes.filter((m) => m.readOnly !== true);
+  const readName = cfg.name;
+  const writeName = `${cfg.name}_write`;
 
-  // Cast: z.enum requires a non-empty tuple. Safe because we just returned
-  // when modes.length === 0.
+  const tools: WintTool[] = [];
+  if (readModes.length > 0) {
+    tools.push(
+      buildModeTool(cfg, readName, readModes, {
+        title: `${humanize(cfg.name)} (read)`,
+        note:
+          "Read-only operations." +
+          (writeModes.length > 0 ? ` Create/update/send operations are in ${writeName}.` : ""),
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      }),
+    );
+  }
+  if (writeModes.length > 0) {
+    tools.push(
+      buildModeTool(cfg, writeName, writeModes, {
+        title: `${humanize(cfg.name)} (write)`,
+        note:
+          "WRITE operations: every call changes data in Wint." +
+          (readModes.length > 0 ? ` Read operations are in ${readName}.` : ""),
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      }),
+    );
+  }
+  return tools;
+}
+
+function buildModeTool(
+  cfg: DomainToolConfig,
+  toolName: string,
+  modes: ModeDef[],
+  meta: { title: string; note: string; annotations: Omit<ToolAnnotations, "title"> },
+): WintTool {
+  // Cast: z.enum requires a non-empty tuple. Callers only pass non-empty mode lists.
   const modeNames = modes.map((m) => m.name) as [string, ...string[]];
   const modeIndex = new Map(modes.map((m) => [m.name, m]));
 
@@ -214,6 +277,8 @@ export function defineDomainTool(cfg: DomainToolConfig): WintTool | null {
       : "";
 
   const description = `${cfg.summary}
+
+${meta.note}
 
 Modes:
 ${modeDocs}${fallbackHint}`;
@@ -241,15 +306,18 @@ ${modeDocs}${fallbackHint}`;
   };
 
   return {
-    name: cfg.name,
+    name: toolName,
     description,
     schema,
+    annotations: { title: meta.title, ...meta.annotations },
+    baseName: cfg.name,
+    modes: [...modeNames],
     handler: async (args) => {
       try {
         const def = modeIndex.get(args.mode);
         if (!def) {
           return formatError(
-            new Error(`Unknown mode '${args.mode}' for ${cfg.name}. Allowed: ${modeNames.join(", ")}.`),
+            new Error(`Unknown mode '${args.mode}' for ${toolName}. Allowed: ${modeNames.join(", ")}.`),
           );
         }
         for (const key of def.required ?? []) {

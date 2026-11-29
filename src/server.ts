@@ -17,23 +17,17 @@ export function createServer(): McpServer {
 
   for (const tool of tools) {
     const hasParams = Object.keys(tool.schema).length > 0;
+    // title + annotations let clients label approval prompts (e.g. "Wint receipt (write)")
+    // and know which tools are read-only.
+    const config = {
+      title: tool.annotations?.title,
+      description: tool.description,
+      annotations: tool.annotations,
+    };
     if (hasParams) {
-      server.tool(
-        tool.name,
-        tool.description,
-        tool.schema,
-        async (args) => {
-          return tool.handler(args);
-        }
-      );
+      server.registerTool(tool.name, { ...config, inputSchema: tool.schema }, async (args) => tool.handler(args));
     } else {
-      server.tool(
-        tool.name,
-        tool.description,
-        async () => {
-          return tool.handler({});
-        }
-      );
+      server.registerTool(tool.name, config, async () => tool.handler({}));
     }
   }
 

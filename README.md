@@ -60,7 +60,7 @@ Restart Claude Desktop. You should see "wint" listed under the MCP tools icon.
 
 ## Tool surface
 
-The server exposes **16 mode-dispatched domain tools**. The read-only escape hatch (`wint_endpoint_lookup` + `wint_api_call`) is **off by default**; set `WINT_ENABLE_FALLBACK=1` to add it (18 tools total). Each domain tool takes a `mode` parameter and dispatches to a specific operation; the rest of the args (`id`, `filters`, `data`, `options`, …) are documented per-mode in the tool's description.
+The server covers **16 domains**, each exposed as up to two mode-dispatched tools: `wint_<domain>` holds the read-only modes and `wint_<domain>_write` holds everything that changes data (30 tools when unfiltered). The split exists because MCP clients approve per tool, not per mode: "always allow" on `wint_receipt` can then never cover `create` or `sign`. Tools carry MCP annotations (`title` such as "Wint receipt (write)", `readOnlyHint`, `destructiveHint`), so approval prompts say which kind of call it is. The read-only escape hatch (`wint_endpoint_lookup` + `wint_api_call`) is **off by default**; set `WINT_ENABLE_FALLBACK=1` to add it (32 tools total). Each tool takes a `mode` parameter and dispatches to a specific operation; the rest of the args (`id`, `filters`, `data`, `options`, …) are documented per-mode in the tool's description.
 
 | Tool | Module key | Modes |
 |------|-----------|-------|
@@ -131,6 +131,8 @@ You can narrow the tool surface with two env vars (they compose):
   "WINT_TOOL_MODES": "wint_invoice:list,get;wint_voucher:list,get;wint_customer:*"
 }
 ```
+
+Allowlist entries always use the domain name (`wint_receipt`), never `wint_receipt_write`; the server routes each mode to the read or write tool. A domain whose allowed modes are all reads gets no `_write` tool at all.
 
 When set, it is **default-deny**:
 
@@ -248,6 +250,7 @@ Most additions are one new entry in the tool's `modes` array:
 // in src/tools/invoicing.ts
 {
   name: "preview",                  // mode value
+  readOnly: true,                   // only reads → goes in wint_invoice, not wint_invoice_write
   description: "Render an invoice preview as HTML. Required: id.",
   required: ["id"],
   handler: async (args) =>
@@ -255,11 +258,13 @@ Most additions are one new entry in the tool's `modes` array:
 },
 ```
 
+Set `readOnly: true` only when the handler changes nothing. Unmarked modes default to the `_write` tool, and a test runs every read-mode handler to check that it never issues PUT/DELETE (or POST outside `/api/FinancialReports/`).
+
 The shared schema (`mode`, `id`, `filters`, `data`, `options`, pagination) is already there — only add to `extraSchema` if your mode needs a well-known top-level field that doesn't fit those buckets.
 
 ### Adding a new domain tool
 
-1. Create `src/tools/your-module.ts` exporting a function `yourTools(): WintTool[]` that calls `defineDomainTool(...)`. Return `tool ? [tool] : []` so the env-var mode filter can drop it.
+1. Create `src/tools/your-module.ts` exporting a function `yourTools(): WintTool[]` that calls `defineDomainTool(...)`. Return its result directly: it is an array of zero to two tools (read/write), already filtered by `WINT_TOOL_MODES`.
 2. Add it to `moduleMap` in `src/tools/registry.ts` (the value is the function reference — modules are lazy so `WINT_TOOL_MODES` is re-evaluated on each `getAllTools()` call).
 3. Bump the count expectation in `src/tools/registry.test.ts`.
 4. Run `npm test && npm run build`.

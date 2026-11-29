@@ -10,6 +10,7 @@ export function automationTools(): WintTool[] {
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List customer automation rules. No params.",
         handler: async () => wintClient.get("/api/AutomationRule"),
       },
@@ -24,6 +25,7 @@ export function automationTools(): WintTool[] {
     modes: [
       {
         name: "list",
+        readOnly: true,
         description: "List supplier auto-approval rules. Required: supplierId (integer).",
         required: ["supplierId"],
         handler: async (args) =>
@@ -33,6 +35,7 @@ export function automationTools(): WintTool[] {
       },
       {
         name: "get",
+        readOnly: true,
         description: "Get a specific supplier auto-approval rule. Required: supplierId, id (rule ID).",
         required: ["supplierId", "id"],
         handler: async (args) =>
@@ -71,6 +74,7 @@ export function automationTools(): WintTool[] {
     modes: [
       {
         name: "get",
+        readOnly: true,
         description: "Get a WintCard rule by id (GUID). Required: id.",
         required: ["id"],
         handler: async (args) =>
@@ -125,7 +129,5 @@ export function automationTools(): WintTool[] {
     includePagination: false,
   });
 
-  return [customerRuleTool, supplierRuleTool, wintcardRuleTool].filter(
-    (t): t is WintTool => t !== null,
-  );
+  return [...customerRuleTool, ...supplierRuleTool, ...wintcardRuleTool];
 }
