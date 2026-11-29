@@ -538,6 +538,10 @@ describe("wint_receipt", () => {
     const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
     const create = (Attachments: unknown, options?: Record<string, unknown>) =>
       getTool().handler({ mode: "create", data: { ...base, Attachments }, ...(options ? { options } : {}) });
+    const dryRun = (Attachments: unknown) =>
+      receiptTools()
+        .find((t) => t.name === "wint_receipt")!
+        .handler({ mode: "create_dry_run", data: { ...base, Attachments } });
 
     beforeEach(() => {
       tmpDir = mkdtempSync(join(tmpdir(), "wint-mcp-test-"));
@@ -649,8 +653,21 @@ describe("wint_receipt", () => {
       expect(mockPost).not.toHaveBeenCalled();
     });
 
-    it("dry_run validates and returns payload without Data; no POST", async () => {
+    it("create_dry_run lives in the read tool, not the write tool", () => {
+      const [read, write] = receiptTools();
+      expect(read.modes).toContain("create_dry_run");
+      expect(write.modes).not.toContain("create_dry_run");
+    });
+
+    it("create rejects options.dry_run instead of creating", async () => {
       const result = await create([{ filePath: join(tmpDir, "kvitto.pdf") }], { dry_run: true });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("create_dry_run");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("create_dry_run validates and returns payload without Data; no POST", async () => {
+      const result = await dryRun([{ filePath: join(tmpDir, "kvitto.pdf") }]);
       expect(result.isError).toBeUndefined();
       expect(mockPost).not.toHaveBeenCalled();
       const parsed = JSON.parse(result.content[0].text);
@@ -663,8 +680,8 @@ describe("wint_receipt", () => {
       ]);
     });
 
-    it("dry_run still fails on invalid attachment", async () => {
-      const result = await create([{ filePath: join(tmpDir, "nope.pdf") }], { dry_run: true });
+    it("create_dry_run still fails on invalid attachment", async () => {
+      const result = await dryRun([{ filePath: join(tmpDir, "nope.pdf") }]);
       expect(result.isError).toBe(true);
     });
   });

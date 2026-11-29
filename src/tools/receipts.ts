@@ -242,26 +242,36 @@ async function prepareAttachments(raw: unknown): Promise<PreparedAttachment[]> {
   return out;
 }
 
-async function createReceipt(args: Record<string, any>) {
+async function prepareReceipt(args: Record<string, any>) {
   const prepared = await prepareAttachments(args.data?.Attachments);
-  const attachments = prepared.map((p) => p.meta);
-  const payload = { ...args.data, Attachments: prepared.map((p) => p.wire) };
-  if (args.options?.dry_run === true) {
-    return {
-      dryRun: true,
-      payload: { ...payload, Attachments: prepared.map(({ wire: { Data: _d, ...rest } }) => rest) },
-      attachments,
-    };
+  return {
+    payload: { ...args.data, Attachments: prepared.map((p) => p.wire) },
+    preview: { ...args.data, Attachments: prepared.map(({ wire: { Data: _d, ...rest } }) => rest) },
+    attachments: prepared.map((p) => p.meta),
+  };
+}
+
+async function createReceipt(args: Record<string, any>) {
+  // Dry runs live in the read tool so they can be approved separately. Reject the old flag
+  // loudly: silently ignoring it would create an irreversible receipt the caller meant as a test.
+  if (args.options?.dry_run !== undefined) {
+    throw new Error("options.dry_run is not supported on create; use wint_receipt mode=create_dry_run");
   }
+  const { payload, attachments } = await prepareReceipt(args);
   const receipt = await wintClient.post("/api/Receipt", payload);
   return { id: (receipt as any)?.Id, receipt, attachments };
+}
+
+async function createReceiptDryRun(args: Record<string, any>) {
+  const { preview, attachments } = await prepareReceipt(args);
+  return { dryRun: true, payload: preview, attachments };
 }
 
 export function receiptTools(): WintTool[] {
   const tools = defineDomainTool({
     name: "wint_receipt",
     summary:
-      "Receipts/expense reports: list, get, create, update, sign, file_upload, upload_image, categories, payment_methods. States: 0=Draft, 1=Created, 2=Sent, 3=AwaitingApproval, 5=Approved, 6=Paid, 7=Cancelled, 8=SentBack, 10=ClassifiedWintCard.",
+      "Receipts/expense reports: list, get, create_dry_run, create, update, sign, file_upload, upload_image, categories, payment_methods. States: 0=Draft, 1=Created, 2=Sent, 3=AwaitingApproval, 5=Approved, 6=Paid, 7=Cancelled, 8=SentBack, 10=ClassifiedWintCard.",
     modes: [
       {
         name: "list",
@@ -278,9 +288,17 @@ export function receiptTools(): WintTool[] {
         handler: async (args) => wintClient.get(`/api/Receipt/${sanitizePathParam(args.id)}`),
       },
       {
+        name: "create_dry_run",
+        readOnly: true,
+        description:
+          "Validate a receipt create without calling Wint. Same data as mode=create (in wint_receipt_write): reads and checks every attachment and returns the payload (without Data) plus per-attachment {fileName, contentType, bytes, sha256}. Run this before create.",
+        required: ["data"],
+        handler: createReceiptDryRun,
+      },
+      {
         name: "create",
         description:
-          "Create a receipt. Required: data → {DateTime, Amount, Currency, PaymentMethodId, ReceiptCategoryId, SupplierName, Comment, Attachments}. Attachments (at least one; receipts can't be changed afterwards): each is {filePath, fileName?, contentType?} (preferred: server reads the file from WINT_ALLOWED_UPLOAD_DIRS) or {Data (base64), FileName, ContentType}. All attachments are validated before anything is sent; one bad attachment aborts the create. Returns id, receipt and per-attachment {fileName, contentType, bytes, sha256}. options.dry_run=true validates and returns the payload (without Data) and metadata without calling Wint.",
+          "Create a receipt. Required: data → {DateTime, Amount, Currency, PaymentMethodId, ReceiptCategoryId, SupplierName, Comment, Attachments}. Attachments (at least one; receipts can't be changed afterwards): each is {filePath, fileName?, contentType?} (preferred: server reads the file from WINT_ALLOWED_UPLOAD_DIRS) or {Data (base64), FileName, ContentType}. All attachments are validated before anything is sent; one bad attachment aborts the create. Returns id, receipt and per-attachment {fileName, contentType, bytes, sha256}. Run wint_receipt mode=create_dry_run with the same data first.",
         required: ["data"],
         handler: createReceipt,
       },

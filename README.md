@@ -67,7 +67,7 @@ The server covers **16 domains**, each exposed as up to two mode-dispatched tool
 | `wint_invoice` | `invoicing` | `list`, `get`, `create`, `update`, `delete`, `send`, `send_reminder`, `pdf` (metadata only) |
 | `wint_incoming_invoice` | `incoming-invoices` | `list`, `get`, `create`, `update`, `sign`, `certify`, `cancel`, `send_to_person`, `supplier_list`, `supplier_get` |
 | `wint_customer` | `customers` | `list`, `get`, `create`, `update`, `search` |
-| `wint_receipt` | `receipts` | `list`, `get`, `create`, `update`, `sign`, `file_upload`, `upload_image`, `categories`, `payment_methods` |
+| `wint_receipt` | `receipts` | `list`, `get`, `create_dry_run`, `create`, `update`, `sign`, `file_upload`, `upload_image`, `categories`, `payment_methods` |
 | `wint_quotation` | `quotations` | `list`, `get`, `create`, `update`, `send` |
 | `wint_chart_of_accounts` | `accounting` | `account_list`, `account_balance`, `dimension_list`, `dimension_create`, `transaction_list` |
 | `wint_voucher` | `accounting` | `list`, `get`, `create` |
@@ -175,18 +175,18 @@ Allowed `filePath` extensions (also used for content-type auto-detect): `.png`, 
 
 Receipts can't be changed or deleted in Wint after creation, so `wint_receipt_write` mode `create` **requires at least one attachment** in `data.Attachments`. Each element is either `{ "filePath": "...", "fileName"?: "...", "contentType"?: "..." }` (preferred, same sandbox as above) or the raw `{ "Data", "FileName", "ContentType" }` form. Every attachment is read and validated before anything is sent; if any fails (missing, outside the allowed dirs, empty, unsupported type), no receipt is created.
 
-The response carries `id`, the Wint `receipt`, and per attachment `fileName`, `contentType`, `bytes` and `sha256` of the bytes actually sent. Set `options.dry_run: true` to run the same validation and get the payload (without `Data`) plus metadata back without calling Wint.
+The response carries `id`, the Wint `receipt`, and per attachment `fileName`, `contentType`, `bytes` and `sha256` of the bytes actually sent. To check first, call `wint_receipt` (the read tool) with mode `create_dry_run` and the same `data`: it runs the same validation and returns the payload (without `Data`) plus metadata, without calling Wint. It lives in the read tool so you can "Always allow" it while still approving each real `create`. `create` rejects the old `options.dry_run` flag rather than ignoring it.
 
 ```jsonc
-wint_receipt_write({
-  "mode": "create",
+wint_receipt({
+  "mode": "create_dry_run",
   "data": {
     "DateTime": "2026-11-29T12:00:00", "Amount": 129, "Currency": "SEK",
     "PaymentMethodId": 1, "ReceiptCategoryId": 2, "SupplierName": "ACME", "Comment": "Lunch",
     "Attachments": [{ "filePath": "/Users/me/Receipts/acme.pdf" }]
-  },
-  "options": { "dry_run": true }
+  }
 })
+// then the same data with wint_receipt_write mode=create
 ```
 
 ### Upload sandbox: `WINT_ALLOWED_UPLOAD_DIRS`
