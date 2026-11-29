@@ -38,12 +38,23 @@ Add the server:
       "args": ["/absolute/path/to/wint-mcp/dist/src/index.js"],
       "env": {
         "WINT_USERNAME": "your-username",
-        "WINT_API_KEY": "your-api-key"
+        "WINT_TOOL_MODES": "wint_invoice:list,get;wint_voucher:list,get"
       }
     }
   }
 }
 ```
+
+**API key from macOS Keychain (recommended).** Leave `WINT_API_KEY` out of the config and store the key once:
+
+```bash
+security add-generic-password -s wint-mcp -a your-username -w
+# prompts for the key; nothing lands in shell history or the client config
+```
+
+On startup, if `WINT_API_KEY` is unset, the server runs `/usr/bin/security find-generic-password -s wint-mcp -a $WINT_USERNAME -w`. Override the service name with `WINT_KEYCHAIN_SERVICE`. `WINT_API_KEY` still works as an env var (it takes precedence) for non-macOS hosts.
+
+Remember: Wint integration keys have **no permission model**. The key can do anything your Wint user can, so treat the allowlist settings below as the only line of defence.
 
 Restart Claude Desktop. You should see "wint" listed under the MCP tools icon.
 
