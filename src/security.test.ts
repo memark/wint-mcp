@@ -146,6 +146,38 @@ describe("sanitizeErrorForOutput", () => {
     expect(result.details).toBe("[response too large, truncated]");
   });
 
+  it("truncates an oversized string response body used as message (regression)", () => {
+    const html = "<html>" + "x".repeat(50_000) + "</html>";
+    const result = sanitizeErrorForOutput({ response: { status: 502, data: html } });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(2048);
+    expect(result.message).toContain("[truncated, 50013 chars]");
+    expect(result.status).toBe(502);
+  });
+
+  it("truncates an oversized Message field", () => {
+    const result = sanitizeErrorForOutput({
+      response: { status: 400, data: { Message: "m".repeat(10_000) } },
+    });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(2048);
+    expect(result.message).toContain("[truncated, 10000 chars]");
+  });
+
+  it("keeps the combined output under 2KB when both message and details are large", () => {
+    const result = sanitizeErrorForOutput({
+      response: {
+        status: 400,
+        data: { Message: "m".repeat(10_000), Errors: Array(500).fill({ Field: "x", Error: "y".repeat(100) }) },
+      },
+    });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(2048);
+    expect(result.details).toBe("[response too large, truncated]");
+  });
+
+  it("truncates oversized non-axios errors", () => {
+    const result = sanitizeErrorForOutput(new Error("e".repeat(10_000)));
+    expect(result.message.length).toBeLessThan(1100);
+  });
+
   it("handles non-axios errors gracefully", () => {
     const result = sanitizeErrorForOutput(new Error("something broke"));
     expect(result).toEqual({ error: true, message: "Error: something broke" });

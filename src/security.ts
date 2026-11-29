@@ -1,6 +1,13 @@
 const SAFE_PATH_PARAM = /^[a-zA-Z0-9\-]+$/;
 
 const MAX_ERROR_LENGTH = 2048;
+/** Cap for the message field alone, leaving room for status/details within MAX_ERROR_LENGTH. */
+const MAX_MESSAGE_LENGTH = 1024;
+
+function truncateMessage(message: string): string {
+  if (message.length <= MAX_MESSAGE_LENGTH) return message;
+  return `${message.slice(0, MAX_MESSAGE_LENGTH)}… [truncated, ${message.length} chars]`;
+}
 
 /**
  * Validates and sanitizes a path parameter (GUID, integer, yearMonth, etc.).
@@ -46,10 +53,13 @@ export function sanitizeErrorForOutput(error: any): {
 } {
   if (error?.response) {
     const { status, data } = error.response;
-    const message =
+    const rawMessage =
       data?.Message || data?.message || data?.title ||
       (typeof data === "string" ? data : null) ||
       "Request failed";
+    // Message can be the entire response body (e.g. an HTML error page), so cap it
+    // independently of details — truncating details alone isn't enough.
+    const message = truncateMessage(String(rawMessage));
 
     let details: unknown = undefined;
     if (data?.Errors || data?.errors) {
@@ -77,5 +87,5 @@ export function sanitizeErrorForOutput(error: any): {
     return result;
   }
 
-  return { error: true, message: String(error) };
+  return { error: true, message: truncateMessage(String(error)) };
 }
