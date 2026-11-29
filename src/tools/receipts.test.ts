@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import { receiptTools } from "./receipts.js";
 import { domainTool } from "./test-helpers.js";
 
@@ -518,6 +519,153 @@ describe("wint_receipt", () => {
       });
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toContain("Upload failed");
+    });
+  });
+
+  describe("mode=create (attachments)", () => {
+    let tmpDir: string;
+    const origDirs = process.env.WINT_ALLOWED_UPLOAD_DIRS;
+    const PDF = Buffer.from("%PDF-1.4\n% fake receipt\n%%EOF\n");
+    const base = {
+      DateTime: "2026-11-29T00:00:00",
+      Amount: 100,
+      Currency: "SEK",
+      PaymentMethodId: 1,
+      ReceiptCategoryId: 2,
+      SupplierName: "ACME",
+      Comment: "lunch",
+    };
+    const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+    const create = (Attachments: unknown, options?: Record<string, unknown>) =>
+      getTool().handler({ mode: "create", data: { ...base, Attachments }, ...(options ? { options } : {}) });
+
+    beforeEach(() => {
+      tmpDir = mkdtempSync(join(tmpdir(), "wint-mcp-test-"));
+      process.env.WINT_ALLOWED_UPLOAD_DIRS = tmpDir;
+      writeFileSync(join(tmpDir, "kvitto.pdf"), PDF);
+    });
+
+    afterEach(() => {
+      rmSync(tmpDir, { recursive: true, force: true });
+      if (origDirs === undefined) delete process.env.WINT_ALLOWED_UPLOAD_DIRS;
+      else process.env.WINT_ALLOWED_UPLOAD_DIRS = origDirs;
+    });
+
+    it("creates receipt from filePath; sha256 matches file", async () => {
+      const result = await create([{ filePath: join(tmpDir, "kvitto.pdf") }]);
+      expect(result.isError).toBeUndefined();
+      expect(mockPost).toHaveBeenCalledTimes(1);
+      const [url, body] = mockPost.mock.calls[0] as [string, any];
+      expect(url).toBe("/api/Receipt");
+      expect(body.SupplierName).toBe("ACME");
+      expect(body.Attachments).toEqual([
+        { Data: PDF.toString("base64"), FileName: "kvitto.pdf", ContentType: "application/pdf" },
+      ]);
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.id).toBe("abc-123");
+      expect(parsed.attachments).toEqual([
+        { fileName: "kvitto.pdf", contentType: "application/pdf", bytes: PDF.length, sha256: sha(PDF) },
+      ]);
+    });
+
+    it("honours fileName/contentType overrides", async () => {
+      const result = await create([{ filePath: join(tmpDir, "kvitto.pdf"), fileName: "lunch.pdf" }]);
+      expect(JSON.parse(result.content[0].text).attachments[0].fileName).toBe("lunch.pdf");
+    });
+
+    it("still accepts legacy {Data, FileName, ContentType}", async () => {
+      const result = await create([
+        { Data: PDF.toString("base64"), FileName: "x.pdf", ContentType: "application/pdf" },
+      ]);
+      expect(result.isError).toBeUndefined();
+      expect(JSON.parse(result.content[0].text).attachments[0].sha256).toBe(sha(PDF));
+    });
+
+    it("rejects path outside allowed dir without calling Wint", async () => {
+      const other = mkdtempSync(join(tmpdir(), "wint-mcp-other-"));
+      try {
+        writeFileSync(join(other, "evil.pdf"), PDF);
+        const result = await create([{ filePath: join(other, "evil.pdf") }]);
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain("outside WINT_ALLOWED_UPLOAD_DIRS");
+        expect(mockPost).not.toHaveBeenCalled();
+      } finally {
+        rmSync(other, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects missing file without calling Wint", async () => {
+      const result = await create([{ filePath: join(tmpDir, "nope.pdf") }]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Attachments[0]");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("creates nothing when second attachment is invalid", async () => {
+      const result = await create([
+        { filePath: join(tmpDir, "kvitto.pdf") },
+        { filePath: join(tmpDir, "missing.pdf") },
+      ]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Attachments[1]");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects empty file", async () => {
+      writeFileSync(join(tmpDir, "empty.pdf"), "");
+      const result = await create([{ filePath: join(tmpDir, "empty.pdf") }]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("empty");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects unsupported content type", async () => {
+      const result = await create([
+        { filePath: join(tmpDir, "kvitto.pdf"), contentType: "text/html" },
+      ]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("unsupported contentType");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects invalid base64 Data", async () => {
+      const result = await create([{ Data: "not base64!", FileName: "x.pdf", ContentType: "application/pdf" }]);
+      expect(result.isError).toBe(true);
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("rejects both filePath and Data in one attachment", async () => {
+      const result = await create([
+        { filePath: join(tmpDir, "kvitto.pdf"), Data: "aGk=", FileName: "x.pdf", ContentType: "application/pdf" },
+      ]);
+      expect(result.isError).toBe(true);
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it.each([[undefined], [[]]])("requires at least one attachment (%j)", async (att) => {
+      const result = await create(att);
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("at least one attachment");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("dry_run validates and returns payload without Data; no POST", async () => {
+      const result = await create([{ filePath: join(tmpDir, "kvitto.pdf") }], { dry_run: true });
+      expect(result.isError).toBeUndefined();
+      expect(mockPost).not.toHaveBeenCalled();
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.dryRun).toBe(true);
+      expect(parsed.payload.SupplierName).toBe("ACME");
+      expect(parsed.payload.Attachments).toEqual([{ FileName: "kvitto.pdf", ContentType: "application/pdf" }]);
+      expect(result.content[0].text).not.toContain(PDF.toString("base64"));
+      expect(parsed.attachments).toEqual([
+        { fileName: "kvitto.pdf", contentType: "application/pdf", bytes: PDF.length, sha256: sha(PDF) },
+      ]);
+    });
+
+    it("dry_run still fails on invalid attachment", async () => {
+      const result = await create([{ filePath: join(tmpDir, "nope.pdf") }], { dry_run: true });
+      expect(result.isError).toBe(true);
     });
   });
 

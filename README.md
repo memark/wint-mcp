@@ -152,14 +152,14 @@ Use cases: read-only deployments, per-agent permission scopes, demos.
 
 ```jsonc
 // Fast — server reads the file
-wint_receipt({
+wint_receipt_write({
   "mode": "upload_image",
   "id": 123,
   "filePath": "/Users/me/Downloads/IMG_4521.jpg"
 })
 
 // Slow / expensive — only when you have no path
-wint_receipt({
+wint_receipt_write({
   "mode": "file_upload",
   "base64Content": "...big base64 string...",
   "contentType": "image/png",
@@ -170,6 +170,24 @@ wint_receipt({
 Allowed `filePath` extensions (also used for content-type auto-detect): `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.heic`/`.heif`, `.bmp`, `.tif`/`.tiff`, `.pdf`. Anything else is rejected.
 
 `filePath` must be **absolute**. Relative paths are rejected with a clear error rather than silently resolving against the MCP server's working directory (which is rarely where you'd expect — Claude Desktop launches the binary from its own install dir).
+
+### Attachments on `create`
+
+Receipts can't be changed or deleted in Wint after creation, so `wint_receipt_write` mode `create` **requires at least one attachment** in `data.Attachments`. Each element is either `{ "filePath": "...", "fileName"?: "...", "contentType"?: "..." }` (preferred, same sandbox as above) or the raw `{ "Data", "FileName", "ContentType" }` form. Every attachment is read and validated before anything is sent; if any fails (missing, outside the allowed dirs, empty, unsupported type), no receipt is created.
+
+The response carries `id`, the Wint `receipt`, and per attachment `fileName`, `contentType`, `bytes` and `sha256` of the bytes actually sent. Set `options.dry_run: true` to run the same validation and get the payload (without `Data`) plus metadata back without calling Wint.
+
+```jsonc
+wint_receipt_write({
+  "mode": "create",
+  "data": {
+    "DateTime": "2026-11-29T12:00:00", "Amount": 129, "Currency": "SEK",
+    "PaymentMethodId": 1, "ReceiptCategoryId": 2, "SupplierName": "ACME", "Comment": "Lunch",
+    "Attachments": [{ "filePath": "/Users/me/Receipts/acme.pdf" }]
+  },
+  "options": { "dry_run": true }
+})
+```
 
 ### Upload sandbox: `WINT_ALLOWED_UPLOAD_DIRS`
 

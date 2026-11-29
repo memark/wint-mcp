@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 import { wintClient } from "../auth/client.js";
@@ -112,6 +113,7 @@ async function readAllowedFile(filePath: string): Promise<Buffer> {
   try {
     const stat = await fh.stat();
     if (!stat.isFile()) throw new Error(`filePath is not a regular file: ${filePath}`);
+    if (stat.size === 0) throw new Error(`filePath is an empty file: ${filePath}`);
     const max = maxUploadBytes();
     if (stat.size > max) {
       throw new Error(`filePath is ${stat.size} bytes; limit is ${max} (WINT_MAX_UPLOAD_BYTES)`);
@@ -145,6 +147,116 @@ export async function loadFileInput(
   throw new Error("File input required: provide filePath (preferred) or base64Content + contentType + fileName");
 }
 
+// --- Receipt create attachments ---
+// Receipts can't be edited or deleted in Wint once created, so every attachment is read,
+// validated and hashed BEFORE the POST; one bad attachment aborts the whole create.
+
+const ALLOWED_CONTENT_TYPES = new Set(Object.values(CONTENT_TYPE_BY_EXT));
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+export interface AttachmentMeta {
+  fileName: string;
+  contentType: string;
+  bytes: number;
+  sha256: string;
+}
+
+interface PreparedAttachment {
+  wire: { Data: string; FileName: string; ContentType: string };
+  meta: AttachmentMeta;
+}
+
+async function prepareAttachment(raw: unknown): Promise<PreparedAttachment> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("must be an object: {filePath, fileName?, contentType?} or {Data, FileName, ContentType}");
+  }
+  const a = raw as Record<string, unknown>;
+  const hasPath = a.filePath !== undefined;
+  const hasData = a.Data !== undefined;
+  if (hasPath && hasData) throw new Error("give either filePath or Data, not both");
+
+  let buf: Buffer;
+  let fileName: string;
+  let contentType: string;
+  if (hasPath) {
+    if (typeof a.filePath !== "string" || !a.filePath) throw new Error("filePath must be a non-empty string");
+    if (a.fileName !== undefined && (typeof a.fileName !== "string" || !a.fileName)) {
+      throw new Error("fileName must be a non-empty string");
+    }
+    if (a.contentType !== undefined && typeof a.contentType !== "string") {
+      throw new Error("contentType must be a string");
+    }
+    // One read: the same buffer is hashed and encoded, so the sha256 always matches what is sent.
+    buf = await readAllowedFile(a.filePath);
+    fileName = (a.fileName as string | undefined) ?? path.basename(a.filePath);
+    contentType = (a.contentType as string | undefined) ?? guessContentType(a.filePath);
+  } else if (hasData) {
+    if (typeof a.Data !== "string" || typeof a.FileName !== "string" || typeof a.ContentType !== "string") {
+      throw new Error("Data, FileName and ContentType are all required strings");
+    }
+    if (!a.FileName) throw new Error("FileName must not be empty");
+    const max = maxUploadBytes();
+    if (Math.floor((a.Data.length * 3) / 4) > max) {
+      throw new Error(`Data exceeds ${max} bytes (WINT_MAX_UPLOAD_BYTES)`);
+    }
+    if (a.Data.length % 4 !== 0 || !BASE64_RE.test(a.Data)) throw new Error("Data is not valid base64");
+    buf = Buffer.from(a.Data, "base64");
+    if (buf.length === 0) throw new Error("Data is empty");
+    fileName = a.FileName;
+    contentType = a.ContentType;
+  } else {
+    throw new Error("needs filePath (preferred) or Data + FileName + ContentType");
+  }
+
+  if (!ALLOWED_CONTENT_TYPES.has(contentType)) {
+    throw new Error(
+      `unsupported contentType '${contentType}'. Allowed: ${[...ALLOWED_CONTENT_TYPES].join(", ")}`,
+    );
+  }
+  return {
+    wire: { Data: buf.toString("base64"), FileName: fileName, ContentType: contentType },
+    meta: {
+      fileName,
+      contentType,
+      bytes: buf.length,
+      sha256: createHash("sha256").update(buf).digest("hex"),
+    },
+  };
+}
+
+/** Validate and load every attachment; throws on the first failure so nothing is sent. */
+async function prepareAttachments(raw: unknown): Promise<PreparedAttachment[]> {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error(
+      "data.Attachments must contain at least one attachment. Receipts can't be changed after creation, so the file must come with create.",
+    );
+  }
+  const out: PreparedAttachment[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    try {
+      out.push(await prepareAttachment(raw[i]));
+    } catch (err) {
+      throw new Error(`Attachments[${i}]: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return out;
+}
+
+async function createReceipt(args: Record<string, any>) {
+  const prepared = await prepareAttachments(args.data?.Attachments);
+  const attachments = prepared.map((p) => p.meta);
+  const payload = { ...args.data, Attachments: prepared.map((p) => p.wire) };
+  if (args.options?.dry_run === true) {
+    return {
+      dryRun: true,
+      payload: { ...payload, Attachments: prepared.map(({ wire: { Data: _d, ...rest } }) => rest) },
+      attachments,
+    };
+  }
+  const receipt = await wintClient.post("/api/Receipt", payload);
+  return { id: (receipt as any)?.Id, receipt, attachments };
+}
+
 export function receiptTools(): WintTool[] {
   const tools = defineDomainTool({
     name: "wint_receipt",
@@ -168,9 +280,9 @@ export function receiptTools(): WintTool[] {
       {
         name: "create",
         description:
-          "Create a receipt. Required: data → {DateTime, Amount, Currency, PaymentMethodId, ReceiptCategoryId, SupplierName, Comment}. Optional: Attachments [{Data, FileName, ContentType}].",
+          "Create a receipt. Required: data → {DateTime, Amount, Currency, PaymentMethodId, ReceiptCategoryId, SupplierName, Comment, Attachments}. Attachments (at least one; receipts can't be changed afterwards): each is {filePath, fileName?, contentType?} (preferred: server reads the file from WINT_ALLOWED_UPLOAD_DIRS) or {Data (base64), FileName, ContentType}. All attachments are validated before anything is sent; one bad attachment aborts the create. Returns id, receipt and per-attachment {fileName, contentType, bytes, sha256}. options.dry_run=true validates and returns the payload (without Data) and metadata without calling Wint.",
         required: ["data"],
-        handler: async (args) => wintClient.post("/api/Receipt", args.data),
+        handler: createReceipt,
       },
       {
         name: "update",
