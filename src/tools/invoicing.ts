@@ -59,13 +59,20 @@ export function invoicingTools(): WintTool[] {
       {
         name: "pdf",
         description:
-          "Get invoice PDF data (returns {FileName, Data, ContentType}). Required: id. Optional: version (0=latest, default; 1=original).",
+          "Check that an invoice PDF exists and get its metadata (returns {FileName, ContentType, SizeBytes}). The PDF bytes are NOT returned. Required: id. Optional: version (0=latest, default; 1=original).",
         required: ["id"],
         handler: async (args) => {
           const version = args.version ?? 0;
-          return wintClient.get(
+          const pdf = await wintClient.get(
             `/api/Invoice/${sanitizePathParam(args.id)}/pdf/${sanitizePathParam(version)}`,
           );
+          // Drop the base64 body: it's large, useless to the model, and would flood context.
+          const data: unknown = pdf?.Data;
+          return {
+            FileName: pdf?.FileName,
+            ContentType: pdf?.ContentType,
+            SizeBytes: typeof data === "string" ? Math.floor((data.replace(/=+$/, "").length * 3) / 4) : null,
+          };
         },
       },
     ],

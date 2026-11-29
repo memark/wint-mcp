@@ -138,6 +138,18 @@ describe("wint_invoice", () => {
       await tool.handler({ mode: "pdf", id: "abc-123" });
       expect(mockGet).toHaveBeenCalledWith("/api/Invoice/abc-123/pdf/0");
     });
+
+    it("returns metadata only, never the base64 body", async () => {
+      mockGet.mockResolvedValueOnce({
+        FileName: "inv-1.pdf",
+        ContentType: "application/pdf",
+        Data: "aGVsbG8=", // "hello" = 5 bytes
+      });
+      const result = await getTool().handler({ mode: "pdf", id: "abc-123" });
+      const body = JSON.parse(result.content[0].text);
+      expect(body).toEqual({ FileName: "inv-1.pdf", ContentType: "application/pdf", SizeBytes: 5 });
+      expect(result.content[0].text).not.toContain("aGVsbG8=");
+    });
   });
 
   describe("error handling", () => {

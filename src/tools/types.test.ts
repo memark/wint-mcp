@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { formatResult, formatError } from "./types.js";
 
 describe("formatResult", () => {
@@ -17,6 +17,41 @@ describe("formatResult", () => {
   it("handles null", () => {
     const result = formatResult(null);
     expect(result.content[0].text).toBe("null");
+  });
+
+  describe("size cap", () => {
+    const orig = process.env.WINT_MAX_RESULT_CHARS;
+    afterEach(() => {
+      if (orig === undefined) delete process.env.WINT_MAX_RESULT_CHARS;
+      else process.env.WINT_MAX_RESULT_CHARS = orig;
+    });
+
+    it("truncates payloads over the default 50k chars with a note", () => {
+      delete process.env.WINT_MAX_RESULT_CHARS;
+      const big = { Data: "A".repeat(200_000) };
+      const text = formatResult(big).content[0].text;
+      expect(text.length).toBeLessThan(50_500);
+      expect(text).toContain("[truncated: response was");
+      expect(text).toContain("limit 50000");
+    });
+
+    it("leaves payloads at or under the limit untouched", () => {
+      process.env.WINT_MAX_RESULT_CHARS = "100";
+      const text = formatResult({ a: 1 }).content[0].text;
+      expect(JSON.parse(text)).toEqual({ a: 1 });
+    });
+
+    it("honours WINT_MAX_RESULT_CHARS", () => {
+      process.env.WINT_MAX_RESULT_CHARS = "20";
+      const text = formatResult({ Items: Array.from({ length: 50 }, (_, i) => i) }).content[0].text;
+      expect(text.startsWith(JSON.stringify({ Items: [] }, null, 2).slice(0, 10))).toBe(true);
+      expect(text).toContain("limit 20");
+    });
+
+    it("rejects an invalid WINT_MAX_RESULT_CHARS", () => {
+      process.env.WINT_MAX_RESULT_CHARS = "lots";
+      expect(() => formatResult({})).toThrow(/positive integer/);
+    });
   });
 });
 

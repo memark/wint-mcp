@@ -53,7 +53,7 @@ The server exposes **16 mode-dispatched domain tools**. The read-only escape hat
 
 | Tool | Module key | Modes |
 |------|-----------|-------|
-| `wint_invoice` | `invoicing` | `list`, `get`, `create`, `update`, `delete`, `send`, `send_reminder`, `pdf` |
+| `wint_invoice` | `invoicing` | `list`, `get`, `create`, `update`, `delete`, `send`, `send_reminder`, `pdf` (metadata only) |
 | `wint_incoming_invoice` | `incoming-invoices` | `list`, `get`, `create`, `update`, `sign`, `certify`, `cancel`, `send_to_person`, `supplier_list`, `supplier_get` |
 | `wint_customer` | `customers` | `list`, `get`, `create`, `update`, `search` |
 | `wint_receipt` | `receipts` | `list`, `get`, `create`, `update`, `sign`, `file_upload`, `upload_image`, `categories`, `payment_methods` |
@@ -179,7 +179,8 @@ Allowed `filePath` extensions (also used for content-type auto-detect): `.png`, 
 - **Sandboxed file reads.** `filePath` uploads are off unless `WINT_ALLOWED_UPLOAD_DIRS` is set, and are then limited to image/PDF files under those roots (after symlink resolution) within a size cap. This blocks a prompt-injected agent from uploading e.g. `~/.ssh/id_rsa` or `.env` files into Wint (from where they could be attached to an outgoing invoice). Keep the allowed dirs narrow.
 - **Escape hatch is opt-in and read-only.** Wint integration keys carry the full power of your Wint user, so a generic write proxy would bypass every curated-tool restriction (e.g. `PUT /api/IncomingInvoice/UpdatePaymentDetails/{id}` to swap a bankgiro before BankID batch signing). `wint_api_call` is only loaded with `WINT_ENABLE_FALLBACK=1` and only issues `GET`.
 - **API path restriction.** `wint_api_call` is restricted to paths starting with `/api/` via `validateApiPath` in `src/security.ts`. It cannot be used to hit non-Wint endpoints, traverse out of the API namespace, or include `..` / `//` / backslashes / null bytes.
-- **Error sanitization.** API errors are stripped of `config` (which holds auth credentials) before being returned. Response bodies are truncated at 2KB to avoid leaking large payloads back to the model.
+- **Error sanitization.** API errors are stripped of `config` (which holds auth credentials) before being returned. Error output is capped at 2KB to avoid leaking large payloads back to the model.
+- **Success size cap.** Successful responses are cut at `WINT_MAX_RESULT_CHARS` (default 50,000) with a `[truncated: …]` note. `wint_invoice pdf` returns only `{FileName, ContentType, SizeBytes}`, never the base64 body.
 
 ## The fallback tools
 

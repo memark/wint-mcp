@@ -26,9 +26,38 @@ export function formatError(error: any): { content: Array<{ type: "text"; text: 
   };
 }
 
+const DEFAULT_MAX_RESULT_CHARS = 50_000;
+
+/** Max characters of a success payload returned to the model. Override with WINT_MAX_RESULT_CHARS. */
+export function maxResultChars(): number {
+  const raw = process.env.WINT_MAX_RESULT_CHARS;
+  if (!raw) return DEFAULT_MAX_RESULT_CHARS;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error(`WINT_MAX_RESULT_CHARS must be a positive integer (got: ${raw})`);
+  }
+  return n;
+}
+
+/**
+ * Serialize a success payload. Oversized payloads are cut at maxResultChars() with a trailing
+ * note, so a huge list (or an embedded base64 blob) can't flood the model's context.
+ */
 export function formatResult(data: any): { content: Array<{ type: "text"; text: string }> } {
+  const text = JSON.stringify(data, null, 2) ?? "undefined";
+  const max = maxResultChars();
+  if (text.length <= max) {
+    return { content: [{ type: "text", text }] };
+  }
   return {
-    content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+    content: [
+      {
+        type: "text",
+        text:
+          text.slice(0, max) +
+          `\n\n[truncated: response was ${text.length} chars, limit ${max}. The JSON above is incomplete — narrow the filters or page with NumPerPage/Page.]`,
+      },
+    ],
   };
 }
 
