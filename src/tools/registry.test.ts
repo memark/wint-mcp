@@ -14,12 +14,19 @@ vi.mock("../auth/client.js", () => ({
 describe("getAllTools", () => {
   const originalModules = process.env.WINT_MODULES;
   const originalToolModes = process.env.WINT_TOOL_MODES;
+  const originalFallback = process.env.WINT_ENABLE_FALLBACK;
+
+  beforeEach(() => {
+    delete process.env.WINT_ENABLE_FALLBACK;
+  });
 
   afterEach(() => {
     if (originalModules === undefined) delete process.env.WINT_MODULES;
     else process.env.WINT_MODULES = originalModules;
     if (originalToolModes === undefined) delete process.env.WINT_TOOL_MODES;
     else process.env.WINT_TOOL_MODES = originalToolModes;
+    if (originalFallback === undefined) delete process.env.WINT_ENABLE_FALLBACK;
+    else process.env.WINT_ENABLE_FALLBACK = originalFallback;
   });
 
   describe("without WINT_MODULES (default)", () => {
@@ -28,9 +35,9 @@ describe("getAllTools", () => {
       delete process.env.WINT_TOOL_MODES;
     });
 
-    it("returns 18 tools (16 domain + endpoint_lookup + fallback)", () => {
+    it("returns 16 domain tools (escape hatch off by default)", () => {
       const tools = getAllTools();
-      expect(tools.length).toBe(18);
+      expect(tools.length).toBe(16);
     });
 
     it("has no duplicate tool names", () => {
@@ -68,16 +75,20 @@ describe("getAllTools", () => {
       }
     });
 
-    it("includes wint_api_call", () => {
-      const tools = getAllTools();
-      const fallback = tools.find((t) => t.name === "wint_api_call");
-      expect(fallback).toBeDefined();
+    it("does not include wint_api_call", () => {
+      const names = getAllTools().map((t) => t.name);
+      expect(names).not.toContain("wint_api_call");
     });
 
-    it("includes wint_endpoint_lookup", () => {
-      const tools = getAllTools();
-      const lookup = tools.find((t) => t.name === "wint_endpoint_lookup");
-      expect(lookup).toBeDefined();
+    it("does not include wint_endpoint_lookup", () => {
+      const names = getAllTools().map((t) => t.name);
+      expect(names).not.toContain("wint_endpoint_lookup");
+    });
+
+    it("domain tool descriptions do not advertise the escape hatch", () => {
+      for (const tool of getAllTools()) {
+        expect(tool.description).not.toContain("wint_api_call");
+      }
     });
 
     it("includes all expected domain tools", () => {
@@ -112,13 +123,11 @@ describe("getAllTools", () => {
       delete process.env.WINT_TOOL_MODES;
     });
 
-    it("loads only the specified module plus endpoint_lookup + fallback", () => {
+    it("loads only the specified module", () => {
       process.env.WINT_MODULES = "receipts";
       const tools = getAllTools();
       const names = tools.map((t) => t.name);
-      expect(names).toContain("wint_receipt");
-      expect(names).toContain("wint_api_call");
-      expect(names).toContain("wint_endpoint_lookup");
+      expect(names).toEqual(["wint_receipt"]);
       expect(names).not.toContain("wint_invoice");
       expect(names).not.toContain("wint_customer");
     });
@@ -129,15 +138,13 @@ describe("getAllTools", () => {
       const names = tools.map((t) => t.name);
       expect(names).toContain("wint_receipt");
       expect(names).toContain("wint_invoice");
-      expect(names).toContain("wint_api_call");
     });
 
     it("silently ignores unknown module names", () => {
       process.env.WINT_MODULES = "receipts,nonexistent";
       const tools = getAllTools();
       const names = tools.map((t) => t.name);
-      expect(names).toContain("wint_receipt");
-      expect(names).toContain("wint_api_call");
+      expect(names).toEqual(["wint_receipt"]);
     });
 
     it("trims whitespace around module names", () => {
@@ -166,13 +173,41 @@ describe("getAllTools", () => {
       expect(names).toContain("wint_wintcard_rule");
     });
 
-    it("always includes endpoint_lookup + fallback even when no modules match", () => {
+    it("returns no tools when no modules match", () => {
       process.env.WINT_MODULES = "nonexistent";
-      const tools = getAllTools();
-      expect(tools.length).toBe(2);
-      const names = tools.map((t) => t.name);
-      expect(names).toContain("wint_endpoint_lookup");
+      expect(getAllTools()).toHaveLength(0);
+    });
+  });
+
+  describe("with WINT_ENABLE_FALLBACK=1", () => {
+    beforeEach(() => {
+      delete process.env.WINT_MODULES;
+      delete process.env.WINT_TOOL_MODES;
+      process.env.WINT_ENABLE_FALLBACK = "1";
+    });
+
+    it("adds wint_endpoint_lookup + wint_api_call (18 tools)", () => {
+      const names = getAllTools().map((t) => t.name);
+      expect(names).toHaveLength(18);
       expect(names).toContain("wint_api_call");
+      expect(names).toContain("wint_endpoint_lookup");
+    });
+
+    it("adds them alongside a WINT_MODULES selection", () => {
+      process.env.WINT_MODULES = "receipts";
+      const names = getAllTools().map((t) => t.name);
+      expect(names).toEqual(["wint_receipt", "wint_endpoint_lookup", "wint_api_call"]);
+    });
+
+    it("domain tool descriptions mention the GET-only escape hatch", () => {
+      const invoice = getAllTools().find((t) => t.name === "wint_invoice")!;
+      expect(invoice.description).toContain("wint_api_call (GET only)");
+    });
+
+    it.each(["true", "yes", "0", ""])("only the exact value '1' enables it (got %j)", (v) => {
+      process.env.WINT_ENABLE_FALLBACK = v;
+      const names = getAllTools().map((t) => t.name);
+      expect(names).not.toContain("wint_api_call");
     });
   });
 

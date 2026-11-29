@@ -25,7 +25,6 @@ describe("fallbackTool (wint_api_call)", () => {
     });
     expect(mockRequest).toHaveBeenCalledWith("GET", "/api/Invoice/List", {
       params: { Page: 1 },
-      data: undefined,
     });
     expect(result.content[0].text).toContain("Items");
   });
@@ -68,16 +67,31 @@ describe("fallbackTool (wint_api_call)", () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  it("passes body for POST requests", async () => {
-    await fallbackTool.handler({
-      method: "POST",
-      path: "/api/Invoice",
-      body: { CustomerId: 1 },
+  it("defaults to GET when method is omitted", async () => {
+    await fallbackTool.handler({ path: "/api/Invoice/List" });
+    expect(mockRequest).toHaveBeenCalledWith("GET", "/api/Invoice/List", { params: undefined });
+  });
+
+  it.each(["POST", "PUT", "DELETE", "PATCH"])("rejects %s (read-only)", async (method) => {
+    const result = await fallbackTool.handler({
+      method,
+      path: "/api/IncomingInvoice/UpdatePaymentDetails/1",
+      body: { Bankgiro: "123-4567" },
     });
-    expect(mockRequest).toHaveBeenCalledWith("POST", "/api/Invoice", {
-      params: undefined,
-      data: { CustomerId: 1 },
-    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("read-only");
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("never forwards a body even if one is supplied", async () => {
+    await fallbackTool.handler({ method: "GET", path: "/api/Invoice/List", body: { x: 1 } });
+    expect(mockRequest).toHaveBeenCalledWith("GET", "/api/Invoice/List", { params: undefined });
+  });
+
+  it("schema only exposes GET", () => {
+    expect(fallbackTool.schema.method.safeParse("GET").success).toBe(true);
+    expect(fallbackTool.schema.method.safeParse("POST").success).toBe(false);
+    expect(fallbackTool.schema).not.toHaveProperty("body");
   });
 
   it("returns formatError on API failure", async () => {

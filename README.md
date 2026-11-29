@@ -49,7 +49,7 @@ Restart Claude Desktop. You should see "wint" listed under the MCP tools icon.
 
 ## Tool surface
 
-The server exposes **16 mode-dispatched domain tools**, plus `wint_endpoint_lookup` and the generic `wint_api_call` fallback — **18 tools total**. Each domain tool takes a `mode` parameter and dispatches to a specific operation; the rest of the args (`id`, `filters`, `data`, `options`, …) are documented per-mode in the tool's description.
+The server exposes **16 mode-dispatched domain tools**. The read-only escape hatch (`wint_endpoint_lookup` + `wint_api_call`) is **off by default**; set `WINT_ENABLE_FALLBACK=1` to add it (18 tools total). Each domain tool takes a `mode` parameter and dispatches to a specific operation; the rest of the args (`id`, `filters`, `data`, `options`, …) are documented per-mode in the tool's description.
 
 | Tool | Module key | Modes |
 |------|-----------|-------|
@@ -69,8 +69,8 @@ The server exposes **16 mode-dispatched domain tools**, plus `wint_endpoint_look
 | `wint_customer_automation_rule` | `automations` | `list` |
 | `wint_supplier_rule` | `automations` | `list`, `get`, `create`, `update` |
 | `wint_wintcard_rule` | `automations` | `get`, `create`, `update`, `delete`, `activate`, `deactivate` |
-| `wint_endpoint_lookup` | *always loaded* | Returns the slice of the Wint endpoint index for a resource group. Call this before `wint_api_call` when you need an endpoint that isn't covered above. |
-| `wint_api_call` | *always loaded* | Generic HTTP escape hatch — call any Wint endpoint by method + path. |
+| `wint_endpoint_lookup` | *`WINT_ENABLE_FALLBACK=1`* | Returns the slice of the Wint endpoint index for a resource group. Call this before `wint_api_call` when you need an endpoint that isn't covered above. |
+| `wint_api_call` | *`WINT_ENABLE_FALLBACK=1`* | Read-only escape hatch — `GET` any Wint endpoint by path. Write methods are not exposed. |
 
 ### Example invocations
 
@@ -119,7 +119,7 @@ You can narrow the tool surface with two env vars (they compose):
 }
 ```
 
-If filtering leaves a tool with zero modes, that tool is dropped entirely. `wint_endpoint_lookup` and `wint_api_call` are always loaded.
+If filtering leaves a tool with zero modes, that tool is dropped entirely. `wint_endpoint_lookup` and `wint_api_call` are governed only by `WINT_ENABLE_FALLBACK`.
 
 Use cases: read-only deployments, per-agent permission scopes, demos.
 
@@ -155,15 +155,16 @@ Recognized extensions for auto-detect: `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, 
 
 - **Unsandboxed file reads.** `filePath` uploads use `fs.readFile`, so the MCP process can read any file the user account can. A prompt-injection attack could trick the agent into uploading sensitive files (e.g. `~/.ssh/id_rsa`, `.env` files) to Wint storage. Treat the MCP's filesystem access as equivalent to your own user account; if you're forwarding untrusted prompts, review uploads before they land in Wint.
 - **No allowlist yet.** A future `WINT_ALLOWED_UPLOAD_DIRS` env var to restrict reads to specific roots is on the wishlist but not implemented. For now, the only restriction is the OS-level permissions on the running user.
+- **Escape hatch is opt-in and read-only.** Wint integration keys carry the full power of your Wint user, so a generic write proxy would bypass every curated-tool restriction (e.g. `PUT /api/IncomingInvoice/UpdatePaymentDetails/{id}` to swap a bankgiro before BankID batch signing). `wint_api_call` is only loaded with `WINT_ENABLE_FALLBACK=1` and only issues `GET`.
 - **API path restriction.** `wint_api_call` is restricted to paths starting with `/api/` via `validateApiPath` in `src/security.ts`. It cannot be used to hit non-Wint endpoints, traverse out of the API namespace, or include `..` / `//` / backslashes / null bytes.
 - **Error sanitization.** API errors are stripped of `config` (which holds auth credentials) before being returned. Response bodies are truncated at 2KB to avoid leaking large payloads back to the model.
 
 ## The fallback tools
 
-The Wint API has hundreds of endpoints; the curated domain tools cover the most common workflows. When you need something else:
+The Wint API has hundreds of endpoints; the curated domain tools cover the most common workflows. When you need to *read* something else, set `WINT_ENABLE_FALLBACK=1` and:
 
 1. Call **`wint_endpoint_lookup({ group: "Invoice" })`** to see the endpoints in a resource group (e.g. `Invoice`, `RecurringInvoice`, `BankIdSign`, `Settings`).
-2. Call **`wint_api_call({ method, path, params?, body? })`** with the path you need.
+2. Call **`wint_api_call({ path, params? })`** with the path you need. Only `GET` is supported; writes must go through a curated domain tool.
 
 The `wint_api_call` description lists the available groups but not every endpoint — that's deliberate (the full index used to inflate every conversation by ~30KB). Look up details on demand via `wint_endpoint_lookup`.
 

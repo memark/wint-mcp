@@ -32,16 +32,28 @@ const moduleMap: Record<string, () => WintTool[]> = {
 
 export const MODULE_NAMES = Object.keys(moduleMap);
 
+/**
+ * The generic escape hatch (wint_api_call + wint_endpoint_lookup) is off by default.
+ * Set WINT_ENABLE_FALLBACK=1 to load it; even then wint_api_call is GET-only.
+ */
+export function fallbackEnabled(): boolean {
+  return process.env.WINT_ENABLE_FALLBACK === "1";
+}
+
+function escapeHatchTools(): WintTool[] {
+  return fallbackEnabled() ? [endpointLookupTool, fallbackTool] : [];
+}
+
 export function getAllTools(): WintTool[] {
   const envModules = process.env.WINT_MODULES;
 
   if (!envModules || envModules.trim() === "") {
     const tools = Object.values(moduleMap).flatMap((fn) => fn());
-    return [...tools, endpointLookupTool, fallbackTool];
+    return [...tools, ...escapeHatchTools()];
   }
 
   const requested = envModules.split(",").map((s) => s.trim());
   const tools = requested.flatMap((key) => moduleMap[key]?.() ?? []);
 
-  return [...tools, endpointLookupTool, fallbackTool];
+  return [...tools, ...escapeHatchTools()];
 }

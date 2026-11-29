@@ -114,12 +114,16 @@ export function defineDomainTool(cfg: DomainToolConfig): WintTool | null {
 
   const modeDocs = modes.map((m) => `- ${m.name}: ${m.description}`).join("\n");
 
+  // Only advertise the escape hatch when it's actually loaded (WINT_ENABLE_FALLBACK=1).
+  const fallbackHint =
+    process.env.WINT_ENABLE_FALLBACK === "1"
+      ? `\n\nIf a read operation isn't listed, call wint_endpoint_lookup for the endpoint schema and then wint_api_call (GET only) to invoke it.`
+      : "";
+
   const description = `${cfg.summary}
 
 Modes:
-${modeDocs}
-
-If your operation isn't listed, call wint_endpoint_lookup for the endpoint schema and then wint_api_call to invoke it.`;
+${modeDocs}${fallbackHint}`;
 
   const schema: ZodShape = {
     mode: z.enum(modeNames).describe(`Operation to perform. One of: ${modeNames.join(", ")}.`),
