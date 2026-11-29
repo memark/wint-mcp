@@ -99,6 +99,8 @@ wint_salary({
 })
 ```
 
+`wint_salary approve` **requires** a non-empty `PersonIds` list. The underlying endpoint approves everyone when it's omitted; the server refuses that.
+
 ### Filtering: `WINT_MODULES` and `WINT_TOOL_MODES`
 
 You can narrow the tool surface with two env vars (they compose):

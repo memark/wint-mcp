@@ -23,7 +23,7 @@ export function companyTools(): WintTool[] {
       {
         name: "select",
         description:
-          "Switch to a specific company; all subsequent API calls operate in that company's context. Required: companyId (integer).",
+          "Switch to a specific company. SIDE EFFECT: changes the server-side selected company for this API user, so ALL subsequent calls (from any client using this key) operate in that company's context. Only use when the user explicitly asks to switch company. Required: companyId (integer).",
         required: ["companyId"],
         handler: async (args) => wintClient.post("/api/Company/Selected", { CompanyId: args.companyId }),
       },

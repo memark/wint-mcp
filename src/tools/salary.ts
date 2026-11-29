@@ -70,13 +70,26 @@ export function salaryTools(): WintTool[] {
       {
         name: "approve",
         description:
-          "Approve salaries for a period. Required: data → {YearAndMonth (YYYYMM), PersonIds?: number[] — if omitted, approves all}.",
+          "Approve salaries for a period. Required: data → {YearAndMonth (YYYYMM), PersonIds: number[] (non-empty; list each person explicitly — there is no approve-all)}.",
         required: ["data"],
-        handler: async (args) =>
-          wintClient.post("/api/WintSalary/Approve", {
-            YearAndMonth: args.data.YearAndMonth,
-            PersonIds: args.data.PersonIds,
-          }),
+        handler: async (args) => {
+          const { YearAndMonth, PersonIds } = args.data;
+          // The Wint endpoint approves EVERYONE when PersonIds is omitted. Refuse that here so a
+          // sloppy or injected call can't approve the whole payroll in one shot.
+          if (
+            !Array.isArray(PersonIds) ||
+            PersonIds.length === 0 ||
+            !PersonIds.every((id: unknown) => Number.isInteger(id) && (id as number) > 0)
+          ) {
+            throw new Error(
+              "mode='approve' requires data.PersonIds: a non-empty array of positive integer person IDs. Approving all persons implicitly is not allowed.",
+            );
+          }
+          if (YearAndMonth === undefined || YearAndMonth === null) {
+            throw new Error("mode='approve' requires data.YearAndMonth (YYYYMM)");
+          }
+          return wintClient.post("/api/WintSalary/Approve", { YearAndMonth, PersonIds });
+        },
       },
       {
         name: "deviation_list",
