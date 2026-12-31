@@ -72,6 +72,9 @@ export class WintApiClient {
       baseURL: BASE_URL,
       auth: { username, password: apiKey },
       timeout: REQUEST_TIMEOUT,
+      // Send arrays as repeated keys (Ids=1&Ids=2). The axios default (Ids[]=1) is silently
+      // ignored by the Wint API, which then returns the unfiltered list.
+      paramsSerializer: { indexes: null },
     });
   }
 

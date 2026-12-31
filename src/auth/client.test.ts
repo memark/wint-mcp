@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AxiosInstance } from "axios";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import axios, { AxiosInstance, InternalAxiosRequestConfig } from "axios";
 import { WintApiClient, BASE_URL, resolveApiKey } from "./client.js";
 
 function createMockAxios(): AxiosInstance {
@@ -85,6 +85,43 @@ describe("WintApiClient", () => {
 
   it("exports BASE_URL", () => {
     expect(BASE_URL).toBe("https://superkollapi.wint.se");
+  });
+});
+
+// Uses a real axios instance (only the network adapter is stubbed), since query
+// serialization happens inside axios and is invisible to an injected mock client.
+describe("WintApiClient query serialization", () => {
+  const originalAdapter = axios.defaults.adapter;
+  let sentUrl: URL;
+
+  beforeEach(() => {
+    vi.stubEnv("WINT_USERNAME", "test-user");
+    vi.stubEnv("WINT_API_KEY", "test-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      sentUrl = new URL(axios.getUri(config));
+      return { data: {}, status: 200, statusText: "OK", headers: {}, config };
+    };
+  });
+
+  afterEach(() => {
+    axios.defaults.adapter = originalAdapter;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("sends array params as repeated keys, without brackets", async () => {
+    await new WintApiClient().get("/api/Invoice/List", { CustomerIds: [588562, 397799], Page: 0 });
+    expect([...sentUrl.searchParams]).toEqual([
+      ["CustomerIds", "588562"],
+      ["CustomerIds", "397799"],
+      ["Page", "0"],
+    ]);
+  });
+
+  it("sends a single-element array as a plain key", async () => {
+    await new WintApiClient().get("/api/Invoice/List", { CustomerIds: [588562] });
+    expect([...sentUrl.searchParams]).toEqual([["CustomerIds", "588562"]]);
   });
 });
 
