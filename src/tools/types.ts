@@ -26,7 +26,7 @@ export interface WintTool {
 
 // Shared pagination params used by most list endpoints
 export const paginationSchema = {
-  Page: z.number().optional().describe("Page number (1-based)"),
+  Page: z.number().optional().describe("Page number (0-based: the first page is 0). Default 0."),
   NumPerPage: z.number().optional().describe("Results per page"),
   OrderByProperty: z.string().optional().describe("Property name to sort by"),
   OrderByDescending: z.boolean().optional().describe("Sort descending"),

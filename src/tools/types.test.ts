@@ -1,5 +1,11 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { formatResult, formatError } from "./types.js";
+import { formatResult, formatError, paginationSchema } from "./types.js";
+
+describe("paginationSchema", () => {
+  it("documents Page as 0-based, matching the Wint API", () => {
+    expect(paginationSchema.Page.description).toContain("0-based");
+  });
+});
 
 describe("formatResult", () => {
   it("wraps data in MCP text content", () => {
